@@ -94,8 +94,10 @@ class ConfigApplier:
         frame.renderer.transition_name = cfg.transition
         frame.renderer.transition_time = cfg.transition_time
         frame.renderer.transition_pool = transitions.resolve_pool(cfg.transition_choices)
-        frame.playlist.portrait_pairs = frame.pairs_fit(cfg.portrait_pairs)
-        frame.playlist.pairs_same_folder = bool(cfg.portrait_pairs_same_folder)
+        # The main file's: the playlist asks for a folder's own by itself.
+        base = frame.base_config.slideshow
+        frame.playlist.portrait_pairs = frame.pairs_fit(base.portrait_pairs)
+        frame.playlist.pairs_same_folder = bool(base.portrait_pairs_same_folder)
         frame.playlist.recent_days = cfg.recent_days
         if key.endswith("order"):
             frame.playlist.set_order(cfg.order)
@@ -230,8 +232,10 @@ class ConfigApplier:
         frame = self.frame
         cfg = frame.config.library
         if key.endswith("subfolder"):
-            frame.playlist.filters.subfolder = cfg.subfolder
-            frame.playlist.refresh()
+            # As the filter panel does it, so it is remembered the same way.
+            frame.playlist.set_filters(
+                frame.playlist.filters.merged({"subfolder": cfg.subfolder}))
+            frame.use_settings_for(frame.current)   # that folder may have its own order
         elif key.endswith("prune_max_fraction") and frame.scanner is not None:
             frame.scanner.prune_max_fraction = cfg.prune_max_fraction
 

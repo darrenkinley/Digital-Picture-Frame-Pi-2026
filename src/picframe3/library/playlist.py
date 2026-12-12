@@ -24,7 +24,7 @@ import sqlite3
 import time
 import uuid
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -412,6 +412,9 @@ class Playlist:
         #: Pair an upright photograph only with another from its own folder
         #: (``slideshow.portrait_pairs_same_folder``, issue #26).
         self.pairs_same_folder = pairs_same_folder
+        #: Set by the frame: the two switches above as a folder's own
+        #: config.yaml has them, ``folder -> (pairs, same folder only)``.
+        self.pair_rules: Callable[[str], tuple[bool, bool]] | None = None
         self.persist = persist
         #: Whether a tag filter also matches the tags an assistant gave a
         #: picture (``mcp.use_ai_tags``), in any of their languages.
@@ -711,17 +714,32 @@ class Playlist:
         folder has none left is shown alone.  Nothing is changed here, so
         ``peek()`` can ask the same question as ``next()``.
         """
-        if not self.portrait_pairs or index + 1 >= len(self._ids):
+        if index + 1 >= len(self._ids) or not (self.portrait_pairs or self.pair_rules):
             return None
         folder = self._pair_folder(self._ids[index])
         if folder is None:
             return None
-        if not self.pairs_same_folder:
-            return index + 1 if self._pair_folder(self._ids[index + 1]) is not None else None
+        pairs, same_folder = self._rules_for(folder)
+        if not pairs:
+            return None
+        if not same_folder:
+            other = self._pair_folder(self._ids[index + 1])
+            if other is None:
+                return None
+            if other != folder:             # its own folder may say otherwise
+                pairs, same_folder = self._rules_for(other)
+                if not pairs or same_folder:
+                    return None
+            return index + 1
         for i in range(index + 1, len(self._ids)):
             if self._pair_folder(self._ids[i]) == folder:
                 return i
         return None
+
+    def _rules_for(self, folder: str) -> tuple[bool, bool]:
+        if self.pair_rules is not None:
+            return self.pair_rules(folder)
+        return self.portrait_pairs, self.pairs_same_folder
 
     def _end_of_round(self) -> None:
         self._passes += 1

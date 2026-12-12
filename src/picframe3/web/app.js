@@ -214,6 +214,7 @@ function render(next) {
   drawProgress();
 
   renderRestartNotice();
+  followPicture();
   if (openJob === "motion") drawMotion();
   // No systemd, no power-off: a button that could only ever report a failure
   // is worse than no button.
@@ -861,8 +862,55 @@ let SCHEMA = null;
 let onlySection = "";        // "" shows every section in the full list
 let openJob = null;          // the job whose sheet is on screen, if any
 
+/* The values belong to the picture on screen: a config.yaml in its folder can
+   change them.  The frame counts up when another picture brought other ones,
+   and the page then reads them again -- but never under somebody's hands. */
+let settingsSerial = null;
+let settingsLoading = false;
+let editingSetting = false;
+
+for (const sel of ["#settings", "#sheet-form"]) {
+  const box = $(sel);
+  const started = (e) => {
+    const t = e.target;
+    if (t.matches("select, textarea, input:not([type=checkbox])")) editingSetting = true;
+  };
+  const done = () => { editingSetting = false; };
+  box.addEventListener("focusin", started);
+  box.addEventListener("input", started);
+  box.addEventListener("change", done);
+  box.addEventListener("focusout", done);
+}
+
+function followPicture() {
+  const from = (state && state.folder_settings) || {};
+  const line = $("#folder-settings");
+  const files = from.files || [];
+  line.hidden = !files.length;
+  line.textContent = files.length
+    ? `These are the settings for the picture on screen, in ` +
+      `${from.folder || "the top picture folder"}: the main config.yaml, then ` +
+      `${files.join(", then ")}.`
+    : "";
+  if (!SCHEMA || settingsSerial === from.serial || settingsLoading || editingSetting) return;
+  if ($("#view-settings").hidden || !$("#view-settings").offsetParent) return;
+  loadSettings().catch(() => {});       // not now: the next state tries again
+}
+
 async function loadSettings() {
-  SCHEMA = await api("/api/config/schema");
+  settingsLoading = true;
+  const serial = ((state && state.folder_settings) || {}).serial;
+  let fresh;
+  try { fresh = await api("/api/config/schema"); } finally { settingsLoading = false; }
+  if (SCHEMA && editingSetting) return;  // somebody started typing meanwhile
+  settingsSerial = serial;
+  const scroll = window.scrollY;
+  SCHEMA = fresh;
+  drawLoadedSettings();
+  window.scrollTo({ top: scroll });
+}
+
+function drawLoadedSettings() {
   drawKeys(SCHEMA);
   drawJobs();
   // Only when it is on screen: drawing the full list wires up every control on
@@ -1075,6 +1123,7 @@ function drawSheet(name) {
 async function closeSheet() {
   if (!openJob) return;
   openJob = null;
+  editingSetting = false;
   stopSyncPolling();
   sheet().removeAttribute("data-open");
   // The cards summarise the configuration, so they are stale the moment
@@ -1515,6 +1564,9 @@ function fieldControl(f) {
   wrap.innerHTML = `<label>${escapeHtml(f.label)}${badge}</label>` +
                    (explainFirst ? note : "") + control +
                    (explainFirst ? "" : note) +
+                   (f.folder_file ? `<div class="hint folder-file">Set by ` +
+                     `<code>${escapeHtml(f.folder_file)}</code>. A change here lasts until ` +
+                     `the frame restarts; edit that file to keep it.</div>` : "") +
                    `<div class="hint key">${f.key}</div>`;
   return wrap;
 }
