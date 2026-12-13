@@ -12,7 +12,7 @@ from dataclasses import fields, is_dataclass
 import pytest
 
 from picframe3 import uischema
-from picframe3.config import Config
+from picframe3.config import Config, setting_name
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def _every_key():
         obj = getattr(config, section.name)
         if is_dataclass(obj):
             for f in fields(obj):
-                yield f"{section.name}.{f.name}"
+                yield f"{section.name}.{setting_name(f.name)}"
 
 
 def test_every_setting_reaches_the_settings_page(built):

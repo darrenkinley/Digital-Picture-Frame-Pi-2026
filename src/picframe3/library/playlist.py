@@ -17,6 +17,7 @@ matter on a frame that runs for years:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import random
 import re
@@ -37,8 +38,11 @@ _log = logging.getLogger(__name__)
 #: ``shuffle``      every picture once per round, random order, no repeats
 #: ``random``       a fresh shuffle with no memory: repeats are possible
 #: ``least_played`` strictly the picture that has been shown fewest times
+#: ``1_of_N``       sorted by folder and file name, then one picture drawn at
+#:                  random from every N in a row
+ONE_OF_N = "1_of_N"
 ORDER_MODES = ("shuffle", "random", "date_desc", "date_asc", "name", "folder",
-               "recent", "least_played")
+               "recent", "least_played", ONE_OF_N)
 
 #: Where a sort order chosen on the running frame is remembered.
 ORDER_STATE_KEY = "playlist_order"
@@ -402,6 +406,9 @@ class Playlist:
         pairs_same_folder: bool = False,
         history_size: int = 200,
         persist: bool = True,
+        one_of_n: int = 1,
+        one_of_n_repeat: bool = False,
+        one_of_n_then_stop: bool = False,
     ):
         self.library = library
         self.order = order if order in ORDER_MODES else "shuffle"
@@ -416,6 +423,25 @@ class Playlist:
         #: config.yaml has them, ``folder -> (pairs, same folder only)``.
         self.pair_rules: Callable[[str], tuple[bool, bool]] | None = None
         self.persist = persist
+        #: ``1_of_N``: how many pictures in a row one is drawn from, and
+        #: whether to start again at the end of the list, or to stop there.
+        #: Stopping wins when both are on.
+        self.one_of_n = max(1, int(one_of_n))
+        self.one_of_n_repeat = bool(one_of_n_repeat)
+        self.one_of_n_then_stop = bool(one_of_n_then_stop)
+        #: The pass is over and nothing follows it.  Pictures arriving now do
+        #: not change that; selecting something does.
+        self.stopped = False
+        #: Set by the frame: called at the end of a ``1_of_N`` pass that does
+        #: not repeat, to select whatever is to be shown instead.
+        self.on_finished: Callable[[], None] | None = None
+        #: The whole selection in order, and for every entry of ``_ids`` how
+        #: much of it has been dealt with once that picture has been shown.
+        self._sorted: list[int] = []
+        self._upto: list[int] = []
+        self._begin = 0                     # the same, before the first one
+        self._start_over = True
+        self._draw = uuid.uuid4().hex
         #: Whether a tag filter also matches the tags an assistant gave a
         #: picture (``mcp.use_ai_tags``), in any of their languages.
         self.use_ai_tags = True
@@ -542,6 +568,7 @@ class Playlist:
             "folder": "f.folder COLLATE NOCASE, f.basename COLLATE NOCASE",
             "recent": "COALESCE(f.taken_at, f.mtime) DESC",
             "least_played": "f.play_count ASC, COALESCE(f.last_played, 0) ASC, f.path",
+            ONE_OF_N: "f.folder COLLATE NOCASE, f.basename COLLATE NOCASE, f.path",
         }.get(self.order, "f.path")
 
     def refresh(self) -> int:
@@ -561,20 +588,65 @@ class Playlist:
         elif self.order == "random":
             self._ids = self._shuffled(rows)
             self._pos = -1
+        elif self.order == ONE_OF_N:
+            self._draw_one_of_n([r["id"] for r in rows])
         else:
             self._ids = [r["id"] for r in rows]
             self._pos = -1
         self._future.clear()
-        if current and self.order != "shuffle":
+        if current and self.order not in ("shuffle", ONE_OF_N):
             try:
                 self._pos = self._ids.index(current[0]) - 1
             except ValueError:
                 self._pos = -1
-        _log.info("playlist: %d pictures (order=%s%s)%s", len(self._ids), self.order,
+        _log.info("playlist: %d pictures (order=%s%s)%s", self.size, self.order,
                   f", filtered: {self.filters.describe()}" if self.filters.active else "",
                   f", {len(self._ids) - self._pos - 1} left in round {self._round}"
                   if self.order == "shuffle" else "")
-        return len(self._ids)
+        return self.size
+
+    def _draw_one_of_n(self, ids: list[int]) -> None:
+        """One picture at random from every ``one_of_n`` in a row.
+
+        In the middle of a pass only what is still to come is divided up
+        again, so a picture arriving or leaving does not bring back the ones
+        already dealt with.
+        """
+        begin, shown = 0, []
+        if self._start_over:
+            self._draw = uuid.uuid4().hex
+            self._start_over = False
+            self.stopped = False
+        else:
+            places = {file_id: i for i, file_id in enumerate(ids)}
+            for file_id in reversed(self._sorted[:self._dealt_with()]):
+                if file_id in places:
+                    begin = places[file_id] + 1
+                    break
+            shown = self._ids[:self._pos + 1]
+        self._sorted = ids
+        self._continue_from(begin, shown)
+
+    def _dealt_with(self) -> int:
+        return self._upto[self._pos] if self._pos >= 0 else self._begin
+
+    def _continue_from(self, begin: int, shown: list[int]) -> None:
+        ids, n = self._sorted, self.one_of_n
+        self._begin = begin
+        self._ids = list(shown)
+        self._upto = [begin] * len(shown)
+        self._pos = len(shown) - 1
+        for start in range(begin, len(ids), n):
+            self._ids.append(max(ids[start:start + n], key=self._lot))
+            self._upto.append(min(start + n, len(ids)))
+
+    def _lot(self, file_id: int) -> bytes:
+        """The lot a picture draws in this pass; the highest one is shown.
+
+        Worked out rather than drawn, so that refreshing the list in the
+        middle of a pass does not change which picture is next.
+        """
+        return hashlib.blake2b(f"{self._draw}:{file_id}".encode(), digest_size=8).digest()
 
     def _rng(self) -> random.Random:
         """A different order every round, and a different one on every frame.
@@ -653,7 +725,8 @@ class Playlist:
     # -- navigation --------------------------------------------------------
     @property
     def size(self) -> int:
-        return len(self._ids)
+        """How many pictures are selected, whether or not each gets a turn."""
+        return len(self._sorted if self.order == ONE_OF_N else self._ids)
 
     @property
     def position(self) -> int:
@@ -671,15 +744,30 @@ class Playlist:
 
     def _advance_group(self) -> list[int]:
         """Take the next one or two ids, honouring portrait pairing."""
-        if not self._ids:
+        if not self.size:
             # Nothing selected: there is no round to end.  Going through
             # _end_of_round() anyway bumped the round number, wrote it to the
             # database and re-ran the whole query every time the slideshow
             # ticked -- some 8600 pointless writes a day onto an SD card, for a
             # filter that matches nothing.
             return []
+        if self.stopped:
+            return []
         if self._pos + 1 >= len(self._ids):
-            self._end_of_round()
+            if self.order == ONE_OF_N and self.one_of_n_then_stop:
+                self.stopped = True
+                _log.info("playlist: 1 of %d is complete; stopped until something "
+                          "else is selected", self.one_of_n)
+                if self._pos >= 0:
+                    self._save_position()
+                return []
+            if self.order == ONE_OF_N and not self.one_of_n_repeat and self.on_finished:
+                _log.info("playlist: 1 of %d is complete", self.one_of_n)
+                self.on_finished()
+                if self.order not in ("shuffle", "random", ONE_OF_N):
+                    self._pos = -1          # not from the picture just shown
+            if self.size and self._pos + 1 >= len(self._ids):
+                self._end_of_round()
             if not self._ids:
                 return []
         self._pos += 1
@@ -731,7 +819,9 @@ class Playlist:
                 if not pairs or same_folder:
                     return None
             return index + 1
-        for i in range(index + 1, len(self._ids)):
+        # In 1_of_N the order is the point, so nothing is brought forward.
+        end = index + 2 if self.order == ONE_OF_N else len(self._ids)
+        for i in range(index + 1, end):
             if self._pair_folder(self._ids[i]) == folder:
                 return i
         return None
@@ -742,6 +832,10 @@ class Playlist:
         return self.portrait_pairs, self.pairs_same_folder
 
     def _end_of_round(self) -> None:
+        if self.order == ONE_OF_N:
+            self._start_over = True
+            self.refresh()
+            return
         self._passes += 1
         self._pos = -1
         if self.order in ("shuffle", "random") and self._passes >= self.reshuffle_after:
@@ -774,6 +868,10 @@ class Playlist:
             else:
                 ids = self._advance_group()
             if not ids:
+                if self.stopped and self.current_ids:
+                    # So that going back shows the last picture again.
+                    self._history.append(list(self.current_ids))
+                    self.current_ids = []
                 return []
             records = [r for r in (self.library.get(i) for i in ids) if r is not None]
             if not records:
@@ -822,7 +920,11 @@ class Playlist:
         click in the library looked like it had switched the frame to playing
         files one after another (issue #5).
         """
-        if file_id in self._ids:
+        if self.order == ONE_OF_N:
+            if self.library.get(file_id) is None:
+                return []
+            self._insert_next(file_id)
+        elif file_id in self._ids:
             index = self._ids.index(file_id)
             if self.order in ("shuffle", "random"):
                 self._ids.pop(index)
@@ -835,9 +937,18 @@ class Playlist:
             rec = self.library.get(file_id)
             if rec is None:
                 return []
-            self._ids.insert(self._pos + 1, file_id)
+            self._insert_next(file_id)
         self._future.clear()
-        return self.next()
+        stopped, self.stopped = self.stopped, False
+        try:
+            return self.next()
+        finally:
+            self.stopped = stopped          # this one picture, then nothing again
+
+    def _insert_next(self, file_id: int) -> None:
+        self._ids.insert(self._pos + 1, file_id)
+        if self.order == ONE_OF_N:          # an extra: the pass is no further on
+            self._upto.insert(self._pos + 1, self._dealt_with())
 
     def peek(self) -> list[Record]:
         """The group that ``next()`` would return, without consuming it.
@@ -851,11 +962,15 @@ class Playlist:
         """
         if self._future:
             ids = list(self._future[0])
+        elif self.stopped:
+            ids = []
         elif self._pos + 1 < len(self._ids):
             ids = [self._ids[self._pos + 1]]
             partner = self._partner_index(self._pos + 1)
             if partner is not None:
                 ids.append(self._ids[partner])
+        elif self.order == ONE_OF_N:
+            ids = []                        # not drawn yet, or another order
         elif self._ids:
             # The round is exhausted; what comes next is the first picture of
             # the next round.  Which one that is depends on a reshuffle that has
@@ -870,9 +985,17 @@ class Playlist:
     def _save_position(self) -> None:
         if not self.persist:
             return
-        self.library.set_state("playlist_position", {
+        state: dict[str, Any] = {
             "ids": self.current_ids, "pos": self._pos, "round": self._round,
-        })
+        }
+        if self.order == ONE_OF_N and self._pos >= 0:
+            upto = self._upto[self._pos]
+            state[ONE_OF_N] = {
+                "n": self.one_of_n, "filters": self.filters.as_dict(),
+                "upto": upto, "last": self._sorted[upto - 1] if upto else None,
+                "stopped": self.stopped,
+            }
+        self.library.set_state("playlist_position", state)
 
     def _restore_position(self) -> None:
         # A shuffle round rebuilds its own position from play_round, which is
@@ -881,6 +1004,18 @@ class Playlist:
         if self.order == "shuffle":
             return
         state = self.library.get_state("playlist_position") or {}
+        if self.order == ONE_OF_N:
+            # Carries on after the pictures already dealt with, if it is still
+            # the same pass through the same selection.
+            saved = state.get(ONE_OF_N) or {}
+            if (saved.get("n"), saved.get("filters")) == (
+                    self.one_of_n, self.filters.as_dict()):
+                upto, last = int(saved.get("upto") or 0), saved.get("last")
+                if last in self._sorted:
+                    upto = self._sorted.index(last) + 1
+                self._continue_from(min(upto, len(self._sorted)), [])
+                self.stopped = self.one_of_n_then_stop and bool(saved.get("stopped"))
+            return
         pos = state.get("pos")
         if isinstance(pos, int) and 0 <= pos < len(self._ids):
             self._pos = pos - 1
@@ -890,7 +1025,28 @@ class Playlist:
         if order not in ORDER_MODES:
             raise ValueError(f"unknown order {order!r}; one of {', '.join(ORDER_MODES)}")
         self.order = order
+        self._start_over = True
+        self.stopped = False
         self.refresh()
+
+    def start_again(self) -> None:
+        """From the top, if the list had come to its end and stopped there."""
+        if self.stopped:
+            self._start_over = True
+            self.refresh()
+
+    def set_one_of_n(self, n: int, repeat: bool, then_stop: bool = False) -> None:
+        """Another N starts the list from the top; the two switches do not."""
+        self.one_of_n_repeat = bool(repeat)
+        self.one_of_n_then_stop = bool(then_stop)
+        if not self.one_of_n_then_stop:
+            self.stopped = False            # what the other switch says happens now
+        n = max(1, int(n))
+        if n != self.one_of_n:
+            self.one_of_n = n
+            if self.order == ONE_OF_N:
+                self._start_over = True
+                self.refresh()
 
     def set_filters(self, filters: Filters) -> None:
         """Apply a filter, and only remember it once it has actually worked.
@@ -903,6 +1059,8 @@ class Playlist:
         """
         previous = self.filters
         self.filters = filters
+        if filters != previous:
+            self._start_over = True
         try:
             self.refresh()
         except Exception:

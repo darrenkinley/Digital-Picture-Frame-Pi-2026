@@ -18,6 +18,7 @@ from .events import Action, Bus, Command, State
 from .folder_config import (
     FOLDER_KEYS,
     ORDER_KEY,
+    ORDER_KEYS,
     FolderConfig,
     FolderView,
     selected_folder,
@@ -74,6 +75,9 @@ def _encode_png(pixels) -> bytes:
 #: What ``library.subfolder`` was in the file when the folder last selected on
 #: the running frame was remembered.
 SUBFOLDER_STATE_KEY = "playlist_subfolder_configured"
+#: ``1_of_N`` and the two switches that go with it as last set on the running frame, and as
+#: the file had them then.
+ONE_OF_N_STATE_KEY = "playlist_one_of_n"
 
 
 def _folder_of(group: list[Record]) -> str | None:
@@ -138,6 +142,7 @@ class PicFrame:
         #: memory.  Kept so a remembered choice can tell whether the file has
         #: been edited since (see ``playlist.starting_order``).
         self._file_order = config.slideshow.order
+        self._file_one_of_n = self._one_of_n(config)
         #: The same for the selected folder, ``library.subfolder``.
         self._file_subfolder = config.library.subfolder
         #: Set by the restart command; the CLI reads it after the loop ends.
@@ -245,12 +250,47 @@ class PicFrame:
             return self.base_config.slideshow.order
         return self.playlist.order
 
+    @staticmethod
+    def _one_of_n(cfg: Config) -> list[Any]:
+        s = cfg.slideshow
+        return [s.one_of_n, s.one_of_n_repeat, s.one_of_n_then_stop]
+
+    @staticmethod
+    def _set_one_of_n(cfg: Config, values: list[Any]) -> None:
+        s = cfg.slideshow
+        s.one_of_n, s.one_of_n_repeat, s.one_of_n_then_stop = values
+
+    def _one_of_n_finished(self) -> None:
+        """A ``1_of_N`` order that does not repeat has reached the end.
+
+        The folder, the order and the settings that belong to it go back
+        to what the main file says, whoever changed them since.
+        """
+        base = self.base_config
+        base.library.subfolder = self._file_subfolder
+        base.slideshow.order = starting_order(self._file_order, None)
+        self._set_one_of_n(base, self._file_one_of_n)
+        self.folders.drop_edits(ORDER_KEYS)
+        self.playlist.set_filters(
+            self.playlist.filters.merged({"subfolder": self._file_subfolder}))
+        self._view = self._view_for(self.current)
+        cfg = self.config.slideshow
+        self.playlist.set_one_of_n(*self._one_of_n(self.config))
+        self.playlist.set_order(cfg.order)
+        self.remember_order()
+        self.remember_subfolder()
+        self._settings_serial += 1
+        _log.info("1 of N has finished; back to the main configuration (order %s, %s)",
+                  cfg.order, self.playlist.filters.describe())
+
     def use_settings_for(self, group: list[Record]) -> None:
         """Switch to the settings of the folder this group is in, and to the
         order of the folder the filter selects."""
         old, new = self._view, self._view_for(group)
         self._view = new
         order = new.config.slideshow.order
+        if self._one_of_n(old.config) != self._one_of_n(new.config):
+            self.playlist.set_one_of_n(*self._one_of_n(new.config))
         if (ORDER_KEY in old.sources or ORDER_KEY in new.sources) and (
                 order in ORDER_MODES and order != self.playlist.order):
             self.playlist.set_order(order)
@@ -260,7 +300,8 @@ class PicFrame:
                       else "the main configuration")
         changed = [key for key in sorted(FOLDER_KEYS)
                    if old.config.get(key) != new.config.get(key)]
-        if changed or old.sources != new.sources:
+        if changed or old.sources != new.sources or any(
+                old.config.get(key) != new.config.get(key) for key in ORDER_KEYS):
             self._settings_serial += 1
         renderer = self.renderer
         if not changed or renderer is None:
@@ -406,14 +447,30 @@ class PicFrame:
             filters.subfolder = self._file_subfolder
         cfg.library.subfolder = filters.subfolder
         filters.include_videos = cfg.library.include_videos
+        remembered = self.library.get_state(ONE_OF_N_STATE_KEY)
+        if isinstance(remembered, dict) and (
+                remembered.get("configured") == self._file_one_of_n):
+            self._set_one_of_n(cfg, remembered["values"])
+        # The last order somebody picked is the order in force, so the running
+        # configuration says so too.  Without this the settings page and the
+        # next Save showed the file's older value while the frame played the
+        # remembered one -- which looks exactly like the choice being lost.
+        cfg.slideshow.order = starting_order(self._file_order,
+                                             self.library.get_state(ORDER_STATE_KEY))
+        # The selected folder may have an order of its own.  The playlist is
+        # made with that one, so that it carries on where it stopped.
+        view = self.folders.view(cfg, None, selected_folder(
+            cfg.library.picture_folders, filters.subfolder or ""))
         self.playlist = Playlist(
             self.library,
             # ``slideshow.shuffle`` is not consulted: it is a picframe leftover,
             # and a migrated ``shuffle: false`` quietly turned every restart
             # into an alphabetical slideshow.  ``order`` alone decides, and an
             # order picked on the running frame survives the restart.
-            order=starting_order(self._file_order,
-                                 self.library.get_state(ORDER_STATE_KEY)),
+            order=view.config.slideshow.order,
+            one_of_n=view.config.slideshow.one_of_n,
+            one_of_n_repeat=view.config.slideshow.one_of_n_repeat,
+            one_of_n_then_stop=view.config.slideshow.one_of_n_then_stop,
             filters=filters,
             recent_days=cfg.slideshow.recent_days,
             reshuffle_after=cfg.slideshow.reshuffle_after,
@@ -421,12 +478,8 @@ class PicFrame:
             pairs_same_folder=cfg.slideshow.portrait_pairs_same_folder,
         )
         self.playlist.pair_rules = self._pair_rules
+        self.playlist.on_finished = self._one_of_n_finished
         self.playlist.use_ai_tags = bool(cfg.mcp.use_ai_tags)
-        # The last order somebody picked is the order in force, so the running
-        # configuration says so too.  Without this the settings page and the
-        # next Save showed the file's older value while the frame played the
-        # remembered one -- which looks exactly like the choice being lost.
-        cfg.slideshow.order = self.playlist.order
         self.loader = SlideLoader(
             self.screen_size, self._prepare_options()
         )
@@ -1125,6 +1178,7 @@ class PicFrame:
         _log.debug("command %s %s (from %s)", action.value, payload, command.source)
 
         if action is Action.NEXT:
+            self.playlist.start_again()         # only if it had stopped
             await self._advance()
         elif action is Action.PREVIOUS:
             await self._advance(backwards=True)
@@ -1204,6 +1258,7 @@ class PicFrame:
             self._apply_setting(payload.get("key", ""), payload.get("value"))
         elif action is Action.SET_FILTERS:
             self.set_filters(payload)
+            self.playlist.start_again()         # the same folder, picked again
             await self._advance()
         elif action is Action.RESCAN:
             asyncio.create_task(self._rescan())
@@ -1362,6 +1417,10 @@ class PicFrame:
             # written, so a reload is no reason to throw away the order last
             # picked on the web page or in Home Assistant.
             fresh.slideshow.order = self._main_order()
+        file_one_of_n = self._one_of_n(fresh)
+        if file_one_of_n == self._file_one_of_n:
+            self._set_one_of_n(fresh, self._one_of_n(self.base_config))
+        self._file_one_of_n = file_one_of_n
         self.config = fresh
         self._file_order = file_order
         self._file_subfolder = file_subfolder
@@ -2054,6 +2113,7 @@ class PicFrame:
             playlist_position=self.playlist.position if self.playlist else 0,
             playlist_round=self.playlist.round if self.playlist else 1,
             playlist_remaining=self.playlist.remaining if self.playlist else 0,
+            stopped=self.slideshow.blank,
             filters=self._filters_payload(),
             scanning=self._scanning,
             restart_required=sorted(self._restart_needed),
@@ -2174,6 +2234,7 @@ class PicFrame:
         target = self.base_config.save(path) if path else self.base_config.save()
         self._config_dirty = False
         self._file_order = self.base_config.slideshow.order
+        self._file_one_of_n = self._one_of_n(self.base_config)
         self._file_subfolder = self.base_config.library.subfolder
         self.remember_order()
         self.remember_subfolder()
@@ -2200,6 +2261,10 @@ class PicFrame:
         try:
             self.library.set_state(ORDER_STATE_KEY, {
                 "order": self._main_order(), "configured": self._file_order,
+            })
+            self.library.set_state(ONE_OF_N_STATE_KEY, {
+                "values": self._one_of_n(self.base_config),
+                "configured": self._file_one_of_n,
             })
         except Exception:                   # pragma: no cover - index unwritable
             _log.exception("could not remember the playlist order")

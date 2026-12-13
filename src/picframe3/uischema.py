@@ -96,7 +96,10 @@ NOTES = {
     "slideshow.transition": "Any name from `picframe3 transitions`, or `random`.",
     "slideshow.transition_time": "Seconds the change from one picture to the next takes.",
     "slideshow.transition_choices": "Which transitions `transition: random` may draw from. None ticked means the standard pool.",
-    "slideshow.order": "`shuffle` gives every picture exactly one turn per round, in a fresh random order each round, and keeps the round in the index — so reboots, rescans and newly copied photographs cannot rob the pictures still waiting. `random` has no memory and may repeat. The order last picked on the web page or in Home Assistant is kept through a restart, even if it was never saved; this value is where a new frame starts, and editing it by hand overrides the remembered choice.",
+    "slideshow.order": "`shuffle` gives every picture exactly one turn per round, in a fresh random order each round, and keeps the round in the index — so reboots, rescans and newly copied photographs cannot rob the pictures still waiting. `random` has no memory and may repeat. `1_of_N` sorts the pictures by folder and file name and shows one picked at random from every N in a row; the next three settings belong to it. The order last picked on the web page or in Home Assistant is kept through a restart, even if it was never saved; this value is where a new frame starts, and editing it by hand overrides the remembered choice.",
+    "slideshow.1_of_N": "Only used when the order is `1_of_N`. The pictures and videos are sorted by folder and file name; one is picked at random from the first N, then one from the next N, and so on to the end of the list. `1` shows every one in order. A new value starts the list from the top.",
+    "slideshow.1_of_N_repeat": "Only used when the order is `1_of_N`. What happens at the end of the list. On: it starts again from the top, with new picks. Off: the selected folder, the order and the 1 of N settings go back to what the main config file says, and the frame carries on with that. If the file itself says `1_of_N`, that means starting again.",
+    "slideshow.1_of_N_then_stop": "Only used when the order is `1_of_N`. At the end of the list the screen goes black and no more pictures or videos are shown, also after a restart. The frame keeps running, so this page, Home Assistant and the rest still work: select another folder, filter or order to go on, or press Next to show the same list again. If this and `1_of_N_repeat` are both on, this one wins.",
     "slideshow.recent_days": "Pictures newer than this are shown first in each shuffle round.",
     "slideshow.reshuffle_after": "Complete passes over the library before the order is shuffled again.",
     "slideshow.portrait_pairs": "Two upright photographs side by side on a landscape screen, each with its own caption.",
@@ -260,6 +263,9 @@ LABELS = {
     "video_max_seconds": "Stop a video after (s)",
     "transition_time": "Transition length (s)",
     "interval": "Seconds per picture",
+    "1_of_N": "1 of N",
+    "1_of_N_repeat": "Repeat 1 of N",
+    "1_of_N_then_stop": "1 of N then stop",
     "recent_days": "Treat photographs as new for (days)",
     "portrait_pairs_same_folder": "Pair portraits only from the same folder",
     "reshuffle_after": "Reshuffle after (rounds)",
@@ -530,6 +536,7 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "slideshow.interval": (1.0, 86400.0),
     "slideshow.transition_time": (0.0, 30.0),
     "slideshow.kenburns_zoom": (1.0, 3.0),
+    "slideshow.1_of_N": (1, None),
     "slideshow.recent_days": (1, None),
     "slideshow.reshuffle_after": (1, None),
     "slideshow.video_max_seconds": (0.0, None),
@@ -605,6 +612,20 @@ DYNAMIC: dict[str, str] = {
     "mail.security": "mail-security",
     "mail.after_fetch": "mail-after",
     "viewer.locale": "locales",
+}
+
+#: Settings that only mean something while another one has a certain value;
+#: the page greys them out the rest of the time.
+ONLY_WITH: dict[str, list[str]] = {
+    "slideshow.1_of_N": ["slideshow.order", "1_of_N"],
+    "slideshow.1_of_N_repeat": ["slideshow.order", "1_of_N"],
+    "slideshow.1_of_N_then_stop": ["slideshow.order", "1_of_N"],
+}
+
+#: Switches of which at most one is on.  The page draws the first in the same
+#: box as the second, and ticking either clears the other.
+INSTEAD_OF: dict[str, str] = {
+    "slideshow.1_of_N_then_stop": "slideshow.1_of_N_repeat",
 }
 
 #: Fields nobody should meet before the ones that matter.
@@ -695,6 +716,7 @@ def _options() -> dict[str, list[dict[str, str]]]:
         "folder": "By folder",
         "recent": "Most recently taken first",
         "least_played": "Least shown first",
+        "1_of_N": "1 of N",
     }
     fit_labels = {
         "mat": "In a mat (passepartout)",
@@ -815,9 +837,14 @@ JUSTIFY_SHORT = {"L": "left", "C": "centred", "R": "right"}
 
 def _state_pacing(c) -> str:
     s = c.slideshow
+    order = ORDER_SHORT.get(s.order, s.order)
+    if s.order == "1_of_N":
+        order = f"1 of every {s.one_of_n}, " + (
+            "then stop" if s.one_of_n_then_stop
+            else "repeating" if s.one_of_n_repeat else "once")
     bits = [f"{_n(s.interval)} seconds each",
             f"{s.transition} over {_n(s.transition_time)} s",
-            ORDER_SHORT.get(s.order, s.order)]
+            order]
     return ("paused · " if s.paused else "") + " · ".join(bits)
 
 
@@ -1025,7 +1052,9 @@ JOBS = [
     {"name": "pacing", "kicker": "Pacing", "title": "How fast pictures change",
      "section": "slideshow", "state": _state_pacing,
      "fields": ["slideshow.interval", "slideshow.transition",
-                "slideshow.transition_time", "slideshow.order"]},
+                "slideshow.transition_time", "slideshow.order",
+                "slideshow.1_of_N", "slideshow.1_of_N_repeat",
+                "slideshow.1_of_N_then_stop"]},
     {"name": "framing", "kicker": "Framing", "title": "How a picture sits on screen",
      "section": "viewer", "state": _state_framing,
      "fields": ["viewer.fit", "viewer.fit_choices", "viewer.fit_close", "viewer.mat_style",
@@ -1113,6 +1142,8 @@ def schema(config, extra_options: dict[str, Any] | None = None,
     """
     import typing
 
+    from .config import setting_name
+
     sections = []
     for section in fields(type(config)):
         obj = getattr(config, section.name)
@@ -1121,7 +1152,8 @@ def schema(config, extra_options: dict[str, Any] | None = None,
         hints = typing.get_type_hints(type(obj))
         entries = []
         for f in fields(obj):
-            dotted = f"{section.name}.{f.name}"
+            name = setting_name(f.name)
+            dotted = f"{section.name}.{name}"
             kind, nullable = _type_of(hints.get(f.name, f.type))
             if dotted in CHOICES:
                 kind = "select"
@@ -1148,8 +1180,8 @@ def schema(config, extra_options: dict[str, Any] | None = None,
             live = not needs_restart(dotted)
             entries.append({
                 "key": dotted,
-                "name": f.name,
-                "label": _label(section.name, f.name),
+                "name": name,
+                "label": _label(section.name, name),
                 "kind": kind,
                 "nullable": nullable,
                 "value": None if dotted in SECRETS else getattr(obj, f.name),
@@ -1166,6 +1198,8 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 "ordered": dotted == "viewer.show_text",
                 "live": live,
                 "advanced": dotted in ADVANCED,
+                "only_with": ONLY_WITH.get(dotted),
+                "instead_of": INSTEAD_OF.get(dotted),
                 "folder_file": (folder_files or {}).get(dotted),
             })
         sections.append({

@@ -150,6 +150,10 @@ function render(next) {
   } else if (!cur.id && !liveUrl) {
     $("#preview").hidden = true;
     $("#preview-empty").hidden = false;
+    $("#preview-empty").textContent = state.stopped
+      ? "1 of N has finished and the screen is black. Select another folder or " +
+        "order, or press Next to show the same pictures again."
+      : "No picture yet";
     currentId = null;
     const stage = $("#preview").closest(".stage");
     stage.style.removeProperty("--ar");
@@ -1061,7 +1065,7 @@ function drawSettings() {
                        `<p class="muted">${escapeHtml(section.prose)}</p>`) +
                       `<div class="form"></div>`;
     const grid = block.querySelector(".form");
-    for (const f of visible) grid.appendChild(fieldControl(f));
+    for (const f of visible) addField(grid, f);
     form.appendChild(block);
   }
   if (!shown) {
@@ -1070,6 +1074,8 @@ function drawSettings() {
   form.querySelectorAll("[data-key]").forEach(wireControl);
   form.querySelectorAll("[data-pick-list]").forEach(wirePickList);
   form.querySelectorAll("[data-tiers]").forEach(wireTiers);
+  wireDependents(form);
+  wireAlternatives(form);
 }
 
 /* ---- one job's sheet ----------------------------------------------------
@@ -1098,11 +1104,13 @@ function drawSheet(name) {
   form.innerHTML = "";
   for (const key of job.fields) {
     const field = byKey[key];
-    if (field) form.appendChild(fieldControl(field));
+    if (field) addField(form, field);
   }
   form.querySelectorAll("[data-key]").forEach(wireControl);
   form.querySelectorAll("[data-pick-list]").forEach(wirePickList);
   form.querySelectorAll("[data-tiers]").forEach(wireTiers);
+  wireDependents(form);
+  wireAlternatives(form);
 
   // What this job leaves behind in its own section, said as a number so it is
   // clear the card is a shortcut and not the whole truth.
@@ -1571,6 +1579,22 @@ function fieldControl(f) {
   return wrap;
 }
 
+/* A switch that is the alternative to another one goes into the same box,
+   next to it; anything else gets a box of its own. */
+function addField(form, f) {
+  const el = fieldControl(f);
+  const other = f.instead_of && form.querySelector(`[data-key="${f.instead_of}"]`);
+  if (!other) return form.appendChild(el);
+  const box = other.closest(".field");
+  for (const from of [box, el]) {
+    const half = document.createElement("div");
+    half.className = "field-half";
+    half.append(...from.childNodes);
+    box.appendChild(half);
+  }
+  box.classList.add("field-pair");
+}
+
 /* ---- address tiers -------------------------------------------------------
    geo.key_order is a list of lists, which as raw JSON is unreadable and as a
    row of checkboxes is wrong — the order inside a line is what does the work.
@@ -1666,6 +1690,44 @@ function markdownish(text) {
   return escapeHtml(text || "")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+/* A setting that only means something with another one's value is greyed out
+   until that value is chosen. */
+function wireDependents(form) {
+  for (const f of Object.values(fieldsByKey())) {
+    if (!f.only_with) continue;
+    const find = (key) => form.querySelector(`[data-key="${key}"]`);
+    const el = find(f.key);
+    if (!el) continue;
+    const [key, wanted] = f.only_with;
+    const other = find(key);
+    const update = () => {
+      const value = other ? other.value : (fieldsByKey()[key] || {}).value;
+      el.disabled = String(value) !== wanted;
+      el.closest(".field").classList.toggle("field-off", el.disabled);
+    };
+    if (other) other.addEventListener("change", update);
+    update();
+  }
+}
+
+/* Two switches of which at most one is on: ticking one clears the other. The
+   other is sent as off whatever it looked like, because a config file can have
+   both on, and then only the one that wins is drawn ticked. */
+function wireAlternatives(form) {
+  for (const f of Object.values(fieldsByKey())) {
+    if (!f.instead_of) continue;
+    const find = (key) => form.querySelector(`[data-key="${key}"]`);
+    const winner = find(f.key), loser = find(f.instead_of);
+    if (winner && loser && winner.checked) loser.checked = false;
+    const clear = (el, other, key) => el && el.addEventListener("change", () => {
+      if (other) other.checked = false;
+      send("set_config", { key, value: false });
+    });
+    clear(winner, loser, f.instead_of);
+    clear(loser, winner, f.key);
+  }
 }
 
 function wireControl(el) {

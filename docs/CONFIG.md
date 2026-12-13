@@ -42,13 +42,14 @@ Those, and the other sections, are ignored in a folder's file, with a warning in
 the log if the value differs from the main one. Two portraits shown side by side
 use the settings of the first one's folder.
 
-`slideshow.order` follows the folder selected with the folder filter
-(`library.subfolder`), not the picture on screen, because it decides how the
-whole playlist is put together. Select `2024/Italy` and the pictures play in the
-order its `config.yaml` (or the nearest one above it) names; clear the filter and
-the main order is back. With no folder selected, the `config.yaml` in the picture
-folder itself applies if there is only one picture folder. The filter has to be
-the folder's path from the picture folder down, as the folder list offers it.
+`slideshow.order`, and the `1_of_N` settings with it, follows the folder
+selected with the folder filter (`library.subfolder`), not the picture on screen,
+because it decides how the whole playlist is put together. Select `2024/Italy` and
+the pictures play in the order its `config.yaml` (or the nearest one above it)
+names; clear the filter and the main order is back. With no folder selected, the
+`config.yaml` in the picture folder itself applies if there is only one picture
+folder. The filter has to be the folder's path from the picture folder down, as the
+folder list offers it.
 
 An edited file is picked up when the next picture is shown. The **Settings** tab
 shows the values for the picture on screen and marks those a folder's file
@@ -81,7 +82,10 @@ Pacing and sequencing: how long each picture stays, how it changes, what comes n
 | `interval` | number | `180.0` | Seconds each picture stays on screen. |
 | `transition` | string | `'fade'` | Any name from `picframe3 transitions`, or `random`. |
 | `transition_time` | number | `2.5` | Seconds the change from one picture to the next takes. |
-| `order` | string | `'shuffle'` | `shuffle` gives every picture exactly one turn per round, in a fresh random order each round, and keeps the round in the index — so reboots, rescans and newly copied photographs cannot rob the pictures still waiting. `random` has no memory and may repeat. The order last picked on the web page or in Home Assistant is kept through a restart, even if it was never saved; this value is where a new frame starts, and editing it by hand overrides the remembered choice. |
+| `order` | string | `'shuffle'` | `shuffle` gives every picture exactly one turn per round, in a fresh random order each round, and keeps the round in the index — so reboots, rescans and newly copied photographs cannot rob the pictures still waiting. `random` has no memory and may repeat. `1_of_N` sorts the pictures by folder and file name and shows one picked at random from every N in a row; the next three settings belong to it. The order last picked on the web page or in Home Assistant is kept through a restart, even if it was never saved; this value is where a new frame starts, and editing it by hand overrides the remembered choice. |
+| `1_of_N` | integer | `1` | Only used when the order is `1_of_N`. The pictures and videos are sorted by folder and file name; one is picked at random from the first N, then one from the next N, and so on to the end of the list. `1` shows every one in order. A new value starts the list from the top. |
+| `1_of_N_repeat` | boolean | `False` | Only used when the order is `1_of_N`. What happens at the end of the list. On: it starts again from the top, with new picks. Off: the selected folder, the order and the 1 of N settings go back to what the main config file says, and the frame carries on with that. If the file itself says `1_of_N`, that means starting again. |
+| `1_of_N_then_stop` | boolean | `False` | Only used when the order is `1_of_N`. At the end of the list the screen goes black and no more pictures or videos are shown, also after a restart. The frame keeps running, so this page, Home Assistant and the rest still work: select another folder, filter or order to go on, or press Next to show the same list again. If this and `1_of_N_repeat` are both on, this one wins. |
 | `recent_days` | integer | `7` | Pictures newer than this are shown first in each shuffle round. |
 | `reshuffle_after` | integer | `1` | Complete passes over the library before the order is shuffled again. |
 | `portrait_pairs` | boolean | `False` | Two upright photographs side by side on a landscape screen, each with its own caption. |

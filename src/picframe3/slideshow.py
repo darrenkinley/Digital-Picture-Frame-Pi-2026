@@ -38,6 +38,8 @@ import os
 import time
 from typing import Any
 
+from PIL import Image
+
 from .gfx import Slide, Texture
 from .library.db import Record
 from .media import no_files_screen
@@ -54,6 +56,9 @@ MAX_SKIPPED = 20
 
 #: How long the frame waits before looking again when there is nothing to show.
 EMPTY_RETRY = 10.0
+#: The same after a ``1_of_N`` pass that was to stop: how soon a newly selected
+#: slideshow is noticed.  Asking costs nothing while the playlist is stopped.
+STOPPED_RETRY = 1.0
 #: A playing film whose position has not changed for this long is stuck.
 VIDEO_STALL_SECONDS = 20.0
 
@@ -75,6 +80,8 @@ class SlideshowController:
         #: The message the placeholder is currently showing, so it is not
         #: rebuilt ten times a second while the library is empty.
         self.placeholder_shown: tuple[str, str] | bool = False
+        #: The screen is black on purpose: the playlist has stopped.
+        self.blank = False
         #: Held for the whole of an advance, including the load.  See the
         #: module docstring.
         self._lock = asyncio.Lock()
@@ -115,6 +122,10 @@ class SlideshowController:
         try:
             for _ in range(MAX_SKIPPED):
                 group = self.playlist.previous() if backwards else self.playlist.next()
+                if not group and self.playlist.stopped:
+                    self._show_blank()
+                    self.next_change_at = time.monotonic() + STOPPED_RETRY
+                    return
                 if not group:
                     self._show_placeholder()
                     self.next_change_at = time.monotonic() + EMPTY_RETRY
@@ -233,6 +244,7 @@ class SlideshowController:
         self.frame.use_settings_for(group)
         cfg = self.config
         self.placeholder_shown = False
+        self.blank = False
         self.current = group
         self.current_fit = prepared.fit
         kenburns = cfg.slideshow.kenburns and not prepared.is_video
@@ -282,9 +294,24 @@ class SlideshowController:
         )
         self.renderer.show(Slide(Texture.from_image(image, srgb=True)), transition="fade")
         self.placeholder_shown = (message, subtitle)
+        self.blank = False
         self.current = []
         self.frame.use_settings_for([])
         self.frame.mark_dirty()
+
+    def _show_blank(self) -> None:
+        """Nothing at all, until somebody selects another slideshow."""
+        if self.blank or self.renderer is None:
+            return
+        image = Image.new("RGB", self.frame.screen_size)
+        self.renderer.show(Slide(Texture.from_image(image, srgb=True)), transition="fade")
+        self.renderer.set_overlay("info", None)
+        self.blank = True
+        self.placeholder_shown = False
+        self.current = []
+        self.frame.use_settings_for([])
+        self.frame.mark_dirty()
+        self.frame._publish()
 
     # ------------------------------------------------------------------
     # Timing
@@ -336,6 +363,9 @@ class SlideshowController:
         immediately, which is exactly the shape of "this setting is broken".
         A video is left alone: its own length ends it, not the clock.
         """
+        if self.blank:                      # something may be selected again
+            self.end_slide()
+            return
         if not self.current or self.current[0].is_video:
             return
         self.next_change_at = min(
