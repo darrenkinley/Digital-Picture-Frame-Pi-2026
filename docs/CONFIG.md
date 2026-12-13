@@ -66,6 +66,7 @@ Which screen to use and how hard to drive it.
 | `backend` | string | `'auto'` | `auto` uses the screen if there is one, otherwise renders offscreen. *(takes effect on restart)* |
 | `device` | str | None | `None` | `/dev/dri/card1`. Empty takes the first card with a connected output. *(takes effect on restart)* *(advanced)* |
 | `connector` | str | None | `None` | `HDMI-A-1`, `HDMI-A-2`, `DSI-1`… Empty takes the first connected output. *(takes effect on restart)* *(advanced)* |
+| `second_screen` | boolean | `False` | A second monitor on the other HDMI port, with a slideshow of its own (Raspberry Pi 5, 4 GB or more). This screen is the monitor on `HDMI-A-1` (or the connector named above), the second the one on the other port. It gets its own settings page one port up, normally 9001, where its pictures, timing, framing and sleep times are set; it starts with a copy of this screen's settings. Syncthing, mail, buttons and the motion sensor stay with this screen. Takes effect on restart. *(takes effect on restart)* |
 | `mode` | string | *(empty)* | `3840x2160@30`, `1920x1080`. Empty takes the mode the screen says it prefers, which is almost always right — name one when it is not: a 4K television asks for 2160p60, which a Pi 4 cannot drive without `hdmi_enable_4kp60` in `config.txt`. `picframe3 doctor` lists what this screen offers. *(takes effect on restart)* |
 | `rotate` | integer | `0` | How the monitor hangs. `90` for a monitor turned clockwise (its top edge now on the right), `270` turned anticlockwise, `180` upside down. Picture, captions and clock are laid out upright for the turned screen; no kernel setting is needed. Takes effect on restart. If the picture comes out upside down, use the other quarter turn. *(takes effect on restart)* |
 | `vsync` | boolean | `True` | Page-flip on the vertical blank. Turning it off tears; it exists for debugging. *(takes effect on restart)* *(advanced)* |
@@ -125,6 +126,7 @@ How a picture is composed on screen, and what is written over it.
 | `mat_inner_texture` | boolean | `False` | Usually off: smooth card against the textured board. |
 | `mat_auto_inner_color` | boolean | `True` | Off makes the inner mat a darker shade of the outer instead of its own colour from the photograph. |
 | `mat_bevel_width` | integer | `5` | The chamfered cut of the opening, in pixels at 1080p, for the `*_bevel` styles. |
+| `mat_videos` | boolean | `False` | Videos go in the same mat as photographs: when a photograph of the video's shape would be matted (always with fit `mat`, or by the rules of `auto`), the video plays inside the mat's window instead of over the whole screen. Off, videos play over the whole screen as before. |
 | `mat_light` | string | `'lamp'` | **A lamp from the top left** is a framed print under a ceiling light: the mat casts a thin, nearly black shadow along the top and left edges of the photograph, and the bottom and right edges of the opening catch a little light. **Soft light from the top left** is the same direction with a wide, soft shadow, as by a window. **Even all round** puts the same soft shadow on all four edges of the photograph, the look before 3.17.0. In all three the cut edges of a chamfered opening are dark at the top left and bright at the bottom right. The float styles sit on the board and have no shadow inside the opening either way. |
 | `font` | str | None | `None` | Path to a .ttf. Empty finds DejaVu, Noto or Liberation. |
 | `show_text` | list of strings | `['title', 'caption', 'date', 'location']` | What is written over the picture, in the order it is written. |
@@ -156,6 +158,7 @@ Where the photographs are and how they are indexed.
 | key | type | default | |
 |---|---|---|---|
 | `picture_folders` | list of strings | `['~/Pictures']` | One per line. `~` is your home directory. *(takes effect on restart)* |
+| `usb_stick` | boolean | `False` | Plug in a USB stick (exFAT or FAT32) and the frame shows only the pictures on it, within a few seconds of the stick being read. Pull it out and the slideshow goes back to the folders above. The stick appears as `/media/usb`; a stick with no pictures on it changes nothing. If you added a line for `/media/usb` to /etc/fstab by hand, take it out: the frame now mounts the stick itself. *(takes effect on restart)* |
 | `database` | string | `'~/.local/share/picframe3/library.db3'` | The index. Moving it starts an empty library. *(takes effect on restart)* *(advanced)* |
 | `follow_links` | boolean | `False` | Follow symbolic links while scanning. *(takes effect on restart)* *(advanced)* |
 | `include_videos` | boolean | `True` | Index video files as well as photographs. *(takes effect on restart)* |

@@ -20,6 +20,8 @@ from collections.abc import Sequence
 from dataclasses import MISSING, fields, is_dataclass
 from typing import Any, get_args, get_origin
 
+from . import screens
+
 # --------------------------------------------------------------------------
 # What each section is for
 # --------------------------------------------------------------------------
@@ -87,6 +89,7 @@ NOTES = {
     "display.rotate": "How the monitor hangs. `90` for a monitor turned clockwise (its top edge now on the right), `270` turned anticlockwise, `180` upside down. Picture, captions and clock are laid out upright for the turned screen; no kernel setting is needed. Takes effect on restart. If the picture comes out upside down, use the other quarter turn.",
     "display.device": "`/dev/dri/card1`. Empty takes the first card with a connected output.",
     "display.connector": "`HDMI-A-1`, `HDMI-A-2`, `DSI-1`… Empty takes the first connected output.",
+    "display.second_screen": "A second monitor on the other HDMI port, with a slideshow of its own (Raspberry Pi 5, 4 GB or more). This screen is the monitor on `HDMI-A-1` (or the connector named above), the second the one on the other port. It gets its own settings page one port up, normally 9001, where its pictures, timing, framing and sleep times are set; it starts with a copy of this screen's settings. Syncthing, mail, buttons and the motion sensor stay with this screen. Takes effect on restart.",
     "display.mode": "`3840x2160@30`, `1920x1080`. Empty takes the mode the screen says it prefers, which is almost always right — name one when it is not: a 4K television asks for 2160p60, which a Pi 4 cannot drive without `hdmi_enable_4kp60` in `config.txt`. `picframe3 doctor` lists what this screen offers.",
     "display.vsync": "Page-flip on the vertical blank. Turning it off tears; it exists for debugging.",
     "display.fps_limit": "Only applies while something is animating; a still picture draws no frames.",
@@ -131,6 +134,7 @@ NOTES = {
     "viewer.mat_inner_texture": "Usually off: smooth card against the textured board.",
     "viewer.mat_auto_inner_color": "Off makes the inner mat a darker shade of the outer instead of its own colour from the photograph.",
     "viewer.mat_bevel_width": "The chamfered cut of the opening, in pixels at 1080p, for the `*_bevel` styles.",
+    "viewer.mat_videos": "Videos go in the same mat as photographs: when a photograph of the video's shape would be matted (always with fit `mat`, or by the rules of `auto`), the video plays inside the mat's window instead of over the whole screen. Off, videos play over the whole screen as before.",
     "viewer.mat_light": "**A lamp from the top left** is a framed print under a ceiling light: the mat casts a thin, nearly black shadow along the top and left edges of the photograph, and the bottom and right edges of the opening catch a little light. **Soft light from the top left** is the same direction with a wide, soft shadow, as by a window. **Even all round** puts the same soft shadow on all four edges of the photograph, the look before 3.17.0. In all three the cut edges of a chamfered opening are dark at the top left and bright at the bottom right. The float styles sit on the board and have no shadow inside the opening either way.",
     "viewer.font": "Path to a .ttf. Empty finds DejaVu, Noto or Liberation.",
     "viewer.show_text": "What is written over the picture, in the order it is written.",
@@ -155,6 +159,7 @@ NOTES = {
     "viewer.overlay_image": "If this PNG exists it is drawn over the picture, under the caption. A hook for anything.",
     "viewer.no_files_img": "Shown when there is nothing to show. Empty is the picture that ships with the frame; a path is your own; `none` draws a plain screen naming the folders it looked in.",
     "library.picture_folders": "One per line. `~` is your home directory.",
+    "library.usb_stick": "Plug in a USB stick (exFAT or FAT32) and the frame shows only the pictures on it, within a few seconds of the stick being read. Pull it out and the slideshow goes back to the folders above. The stick appears as `/media/usb`; a stick with no pictures on it changes nothing. If you added a line for `/media/usb` to /etc/fstab by hand, take it out: the frame now mounts the stick itself.",
     "library.database": "The index. Moving it starts an empty library.",
     "library.follow_links": "Follow symbolic links while scanning.",
     "library.include_videos": "Index video files as well as photographs.",
@@ -267,6 +272,8 @@ LABELS = {
     "1_of_N_repeat": "Repeat 1 of N",
     "1_of_N_then_stop": "1 of N then stop",
     "recent_days": "Treat photographs as new for (days)",
+    "mat_videos": "Put videos in a mat too",
+    "usb_stick": "Play pictures from a USB stick",
     "portrait_pairs_same_folder": "Pair portraits only from the same folder",
     "reshuffle_after": "Reshuffle after (rounds)",
     "text_seconds": "Caption stays up for (s)",
@@ -275,6 +282,7 @@ LABELS = {
     "max_decode_megapixels": "Largest picture to open (MP)",
     "shrink_oversized": "Shrink a too-large picture instead of skipping it",
     "display.mode": "Screen mode",
+    "display.second_screen": "Second screen with its own slideshow",
     "transition_choices": "Transitions “random” may use",
     "fit_choices": "What “auto” may do with a mismatched picture",
     "fit_close": "What “auto” does with a nearly matching picture",
@@ -886,6 +894,8 @@ def _state_captions(c) -> str:
 def _state_library(c) -> str:
     lib = c.library
     bits = [_list(lib.picture_folders) or "no folder set"]
+    if lib.usb_stick:
+        bits.append("a USB stick when one is in")
     if lib.subfolder:
         bits.append(f"only {lib.subfolder}")
     bits.append("videos included" if lib.include_videos else "photographs only")
@@ -986,8 +996,11 @@ def _state_screen(c) -> str:
     backend = {"auto": "automatic backend", "kms": "kms backend",
                "headless": "no screen — headless"}.get(d.backend, d.backend)
     mode = d.mode.strip() if d.mode else ""
+    second = None
+    if getattr(d, "second_screen", False) and screens.screen_number() != 2:
+        second = f"second screen on, its page on port {screens.second_port(c)}"
     return " · ".join(filter(None, [
-        mode or None, turn, f"brightness {_ratio(d.brightness)}", backend,
+        mode or None, turn, f"brightness {_ratio(d.brightness)}", backend, second,
     ]))
 
 
@@ -1059,7 +1072,7 @@ JOBS = [
      "section": "viewer", "state": _state_framing,
      "fields": ["viewer.fit", "viewer.fit_choices", "viewer.fit_close", "viewer.mat_style",
                 "viewer.mat_outer_border", "viewer.mat_outer_color",
-                "viewer.mat_texture", "viewer.mat_light",
+                "viewer.mat_texture", "viewer.mat_light", "viewer.mat_videos",
                 "slideshow.kenburns", "slideshow.kenburns_style"]},
     {"name": "captions", "kicker": "Captions", "title": "What is written over the picture",
      "section": "viewer", "state": _state_captions,
@@ -1068,7 +1081,7 @@ JOBS = [
                 "viewer.date_format", "viewer.locale"]},
     {"name": "library", "kicker": "Library", "title": "Where the photographs come from",
      "section": "library", "state": _state_library,
-     "fields": ["library.picture_folders", "library.subfolder",
+     "fields": ["library.picture_folders", "library.usb_stick", "library.subfolder",
                 "library.include_videos", "library.watch"]},
     {"name": "sync", "kicker": "Syncthing",
      "title": "Getting photographs onto the frame",
@@ -1097,7 +1110,7 @@ JOBS = [
     {"name": "screen", "kicker": "Screen", "title": "The panel itself",
      "section": "display", "state": _state_screen,
      "fields": ["display.mode", "display.backend", "display.rotate",
-                "display.brightness"]},
+                "display.brightness", "display.second_screen"]},
     {"name": "places", "kicker": "Places", "title": "Naming where a photo was taken",
      "section": "geo", "state": _state_places,
      "fields": ["geo.enabled", "geo.contact", "geo.language", "geo.detail",
@@ -1121,14 +1134,22 @@ def jobs(config) -> list[dict[str, Any]]:
     page and another in the docs.
     """
     out = []
+    second = screens.screen_number() == 2
     for job in JOBS:
+        fields_ = list(job["fields"])
+        if second:
+            # Screen 2 of two leaves these to screen 1 (picframe3.screens),
+            # so its page does not offer them.
+            fields_ = [f for f in fields_ if not screens.screen_one_only(f)]
+            if not fields_ or job["section"] in screens.SCREEN_ONE_SECTIONS:
+                continue
         try:
             state = job["state"](config)
         except Exception:                      # a summary must never break the page
             state = ""
         out.append({"name": job["name"], "kicker": job["kicker"],
                     "title": job["title"], "section": job["section"],
-                    "fields": list(job["fields"]), "state": state})
+                    "fields": fields_, "state": state})
     return out
 
 
@@ -1145,15 +1166,20 @@ def schema(config, extra_options: dict[str, Any] | None = None,
     from .config import setting_name
 
     sections = []
+    second = screens.screen_number() == 2
     for section in fields(type(config)):
         obj = getattr(config, section.name)
         if not is_dataclass(obj):
+            continue
+        if second and section.name in screens.SCREEN_ONE_SECTIONS:
             continue
         hints = typing.get_type_hints(type(obj))
         entries = []
         for f in fields(obj):
             name = setting_name(f.name)
             dotted = f"{section.name}.{name}"
+            if second and dotted in screens.SCREEN_ONE_KEYS:
+                continue
             kind, nullable = _type_of(hints.get(f.name, f.type))
             if dotted in CHOICES:
                 kind = "select"
