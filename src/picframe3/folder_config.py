@@ -42,7 +42,8 @@ _DISPLAY = {"display.brightness", "display.background"}
 #: The order, and what belongs to it: these follow the selected folder rather
 #: than the picture on screen.
 ORDER_KEY = "slideshow.order"
-ORDER_KEYS = (ORDER_KEY, "slideshow.1_of_N", "slideshow.1_of_N_repeat")
+ORDER_KEYS = (ORDER_KEY, "slideshow.1_of_N", "slideshow.1_of_N_repeat",
+              "slideshow.1_of_N_then_stop")
 FOLDER_SECTIONS = ("display", "slideshow", "viewer")
 FOLDER_KEYS = frozenset(
     key for section in FOLDER_SECTIONS

@@ -100,7 +100,8 @@ class ConfigApplier:
         frame.playlist.portrait_pairs = frame.pairs_fit(base.portrait_pairs)
         frame.playlist.pairs_same_folder = bool(base.portrait_pairs_same_folder)
         frame.playlist.recent_days = cfg.recent_days
-        frame.playlist.set_one_of_n(cfg.one_of_n, cfg.one_of_n_repeat)
+        frame.playlist.set_one_of_n(
+            cfg.one_of_n, cfg.one_of_n_repeat, cfg.one_of_n_then_stop)
         if key.endswith("order"):
             frame.playlist.set_order(cfg.order)
         if key in ORDER_KEYS:

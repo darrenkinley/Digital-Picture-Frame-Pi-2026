@@ -131,6 +131,8 @@ def test_a_reload_applies_everything_that_changed():
 class _Playlist:
     """Hands out one picture per call and counts how often it was asked."""
 
+    stopped = False
+
     def __init__(self):
         self.calls = 0
         self.round = 1

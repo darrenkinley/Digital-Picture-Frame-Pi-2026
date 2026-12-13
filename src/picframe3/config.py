@@ -35,7 +35,8 @@ DEFAULT_CONFIG_PATHS = (
 
 #: Settings whose name in the file, on the page and in every dotted path is
 #: not one Python allows for an attribute.
-FILE_NAMES = {"one_of_n": "1_of_N", "one_of_n_repeat": "1_of_N_repeat"}
+FILE_NAMES = {"one_of_n": "1_of_N", "one_of_n_repeat": "1_of_N_repeat",
+              "one_of_n_then_stop": "1_of_N_then_stop"}
 _ATTRIBUTES = {name: attribute for attribute, name in FILE_NAMES.items()}
 
 
@@ -83,6 +84,7 @@ class SlideshowConfig:
     order: str = "shuffle"
     one_of_n: int = 1                     # 1_of_N in the file; see FILE_NAMES
     one_of_n_repeat: bool = False
+    one_of_n_then_stop: bool = False      # wins over one_of_n_repeat
     recent_days: int = 7
     reshuffle_after: int = 1
     portrait_pairs: bool = False

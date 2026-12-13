@@ -408,6 +408,7 @@ class Playlist:
         persist: bool = True,
         one_of_n: int = 1,
         one_of_n_repeat: bool = False,
+        one_of_n_then_stop: bool = False,
     ):
         self.library = library
         self.order = order if order in ORDER_MODES else "shuffle"
@@ -423,9 +424,14 @@ class Playlist:
         self.pair_rules: Callable[[str], tuple[bool, bool]] | None = None
         self.persist = persist
         #: ``1_of_N``: how many pictures in a row one is drawn from, and
-        #: whether to start again at the end of the list.
+        #: whether to start again at the end of the list, or to stop there.
+        #: Stopping wins when both are on.
         self.one_of_n = max(1, int(one_of_n))
         self.one_of_n_repeat = bool(one_of_n_repeat)
+        self.one_of_n_then_stop = bool(one_of_n_then_stop)
+        #: The pass is over and nothing follows it.  Pictures arriving now do
+        #: not change that; selecting something does.
+        self.stopped = False
         #: Set by the frame: called at the end of a ``1_of_N`` pass that does
         #: not repeat, to select whatever is to be shown instead.
         self.on_finished: Callable[[], None] | None = None
@@ -610,6 +616,7 @@ class Playlist:
         if self._start_over:
             self._draw = uuid.uuid4().hex
             self._start_over = False
+            self.stopped = False
         else:
             places = {file_id: i for i, file_id in enumerate(ids)}
             for file_id in reversed(self._sorted[:self._dealt_with()]):
@@ -744,7 +751,16 @@ class Playlist:
             # ticked -- some 8600 pointless writes a day onto an SD card, for a
             # filter that matches nothing.
             return []
+        if self.stopped:
+            return []
         if self._pos + 1 >= len(self._ids):
+            if self.order == ONE_OF_N and self.one_of_n_then_stop:
+                self.stopped = True
+                _log.info("playlist: 1 of %d is complete; stopped until something "
+                          "else is selected", self.one_of_n)
+                if self._pos >= 0:
+                    self._save_position()
+                return []
             if self.order == ONE_OF_N and not self.one_of_n_repeat and self.on_finished:
                 _log.info("playlist: 1 of %d is complete", self.one_of_n)
                 self.on_finished()
@@ -852,6 +868,10 @@ class Playlist:
             else:
                 ids = self._advance_group()
             if not ids:
+                if self.stopped and self.current_ids:
+                    # So that going back shows the last picture again.
+                    self._history.append(list(self.current_ids))
+                    self.current_ids = []
                 return []
             records = [r for r in (self.library.get(i) for i in ids) if r is not None]
             if not records:
@@ -919,7 +939,11 @@ class Playlist:
                 return []
             self._insert_next(file_id)
         self._future.clear()
-        return self.next()
+        stopped, self.stopped = self.stopped, False
+        try:
+            return self.next()
+        finally:
+            self.stopped = stopped          # this one picture, then nothing again
 
     def _insert_next(self, file_id: int) -> None:
         self._ids.insert(self._pos + 1, file_id)
@@ -938,6 +962,8 @@ class Playlist:
         """
         if self._future:
             ids = list(self._future[0])
+        elif self.stopped:
+            ids = []
         elif self._pos + 1 < len(self._ids):
             ids = [self._ids[self._pos + 1]]
             partner = self._partner_index(self._pos + 1)
@@ -967,6 +993,7 @@ class Playlist:
             state[ONE_OF_N] = {
                 "n": self.one_of_n, "filters": self.filters.as_dict(),
                 "upto": upto, "last": self._sorted[upto - 1] if upto else None,
+                "stopped": self.stopped,
             }
         self.library.set_state("playlist_position", state)
 
@@ -987,6 +1014,7 @@ class Playlist:
                 if last in self._sorted:
                     upto = self._sorted.index(last) + 1
                 self._continue_from(min(upto, len(self._sorted)), [])
+                self.stopped = self.one_of_n_then_stop and bool(saved.get("stopped"))
             return
         pos = state.get("pos")
         if isinstance(pos, int) and 0 <= pos < len(self._ids):
@@ -998,11 +1026,21 @@ class Playlist:
             raise ValueError(f"unknown order {order!r}; one of {', '.join(ORDER_MODES)}")
         self.order = order
         self._start_over = True
+        self.stopped = False
         self.refresh()
 
-    def set_one_of_n(self, n: int, repeat: bool) -> None:
-        """Another N starts the list from the top; the repeat switch does not."""
+    def start_again(self) -> None:
+        """From the top, if the list had come to its end and stopped there."""
+        if self.stopped:
+            self._start_over = True
+            self.refresh()
+
+    def set_one_of_n(self, n: int, repeat: bool, then_stop: bool = False) -> None:
+        """Another N starts the list from the top; the two switches do not."""
         self.one_of_n_repeat = bool(repeat)
+        self.one_of_n_then_stop = bool(then_stop)
+        if not self.one_of_n_then_stop:
+            self.stopped = False            # what the other switch says happens now
         n = max(1, int(n))
         if n != self.one_of_n:
             self.one_of_n = n

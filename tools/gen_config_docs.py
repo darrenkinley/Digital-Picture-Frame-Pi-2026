@@ -231,7 +231,7 @@ def main() -> None:
         "the log if the value differs from the main one. Two portraits shown side by side",
         "use the settings of the first one's folder.",
         "",
-        "`slideshow.order`, and `1_of_N` and `1_of_N_repeat` with it, follows the folder",
+        "`slideshow.order`, and the `1_of_N` settings with it, follows the folder",
         "selected with the folder filter (`library.subfolder`), not the picture on screen,",
         "because it decides how the whole playlist is put together. Select `2024/Italy` and",
         "the pictures play in the order its `config.yaml` (or the nearest one above it)",
