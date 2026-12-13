@@ -20,11 +20,12 @@ from __future__ import annotations
 import copy
 import logging
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass, field, fields
 from typing import Any
 
 from . import uischema
-from .config import Config, _hints
+from .config import Config, _hints, setting_name
 from .library.playlist import ORDER_MODES
 
 _log = logging.getLogger(__name__)
@@ -38,13 +39,15 @@ WHOLE_FRAME = {
     "slideshow.shuffle", "slideshow.paused", "viewer.no_files_img",
 }
 _DISPLAY = {"display.brightness", "display.background"}
-#: Follows the selected folder rather than the picture on screen.
+#: The order, and what belongs to it: these follow the selected folder rather
+#: than the picture on screen.
 ORDER_KEY = "slideshow.order"
+ORDER_KEYS = (ORDER_KEY, "slideshow.1_of_N", "slideshow.1_of_N_repeat")
 FOLDER_SECTIONS = ("display", "slideshow", "viewer")
 FOLDER_KEYS = frozenset(
     key for section in FOLDER_SECTIONS
-    for key in (f"{section}.{f.name}" for f in fields(getattr(Config(), section)))
-    if (key in _DISPLAY if section == "display" else key not in WHOLE_FRAME | {ORDER_KEY})
+    for key in (f"{section}.{setting_name(f.name)}" for f in fields(getattr(Config(), section)))
+    if (key in _DISPLAY if section == "display" else key not in WHOLE_FRAME.union(ORDER_KEYS))
 )
 
 
@@ -84,6 +87,11 @@ class FolderConfig:
     def edit(self, path: str, key: str, value: Any) -> None:
         self._edits.setdefault(path, {})[key] = copy.deepcopy(value)
 
+    def drop_edits(self, keys: Iterable[str]) -> None:
+        for edits in self._edits.values():
+            for key in keys:
+                edits.pop(key, None)
+
     def view(self, base: Config, directory: str | None,
              selected: str | None = None) -> FolderView:
         """The configuration for pictures in *directory*.
@@ -103,21 +111,21 @@ class FolderConfig:
         for path, settings in self._layers(base, chain):
             view.files.append(path)
             for key, value in settings.items():
-                if key != ORDER_KEY:
+                if key not in ORDER_KEYS:
                     values[key] = value
                     view.sources[key] = path
         for path, settings in self._layers(
                 base, _chain(base.library.picture_folders, selected)[1]):
-            if ORDER_KEY in settings:
-                values[ORDER_KEY] = settings[ORDER_KEY]
-                view.sources[ORDER_KEY] = path
+            for key in ORDER_KEYS:
+                if key in settings:
+                    values[key] = settings[key]
+                    view.sources[key] = path
         if values:
             view.config = copy.copy(base)
             for section in FOLDER_SECTIONS:
                 setattr(view.config, section, copy.deepcopy(getattr(base, section)))
             for key, value in values.items():
-                section, name = key.split(".")
-                setattr(getattr(view.config, section), name, copy.deepcopy(value))
+                view.config.set(key, copy.deepcopy(value))
         return view
 
     def _layers(self, base: Config, chain: list[str]) -> list[tuple[str, dict[str, Any]]]:
@@ -231,7 +239,7 @@ def _load(path: str, base: Config) -> dict[str, Any]:
             if name not in hints:
                 _log.warning("%s: ignoring unknown config key %s", path, key)
                 continue
-            if key not in FOLDER_KEYS and key != ORDER_KEY:
+            if key not in FOLDER_KEYS and key not in ORDER_KEYS:
                 # A copy of the main file is full of these at the value they
                 # already have, which is nothing to warn about.
                 if value != base.get(key):
@@ -245,9 +253,10 @@ def _load(path: str, base: Config) -> dict[str, Any]:
                 _log.warning("%s: ignoring %s: %s", path, key, problem)
                 continue
             try:
+                value = scratch.set(key, value)
                 if key == ORDER_KEY and value not in ORDER_MODES:
                     raise ValueError(f"not one of {', '.join(ORDER_MODES)}")
-                settings[key] = scratch.set(key, value)
+                settings[key] = value
             except (TypeError, ValueError, OverflowError) as exc:
                 _log.warning("%s: bad value for %s (%s); ignoring", path, key, exc)
     if ignored:

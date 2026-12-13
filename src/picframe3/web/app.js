@@ -1070,6 +1070,7 @@ function drawSettings() {
   form.querySelectorAll("[data-key]").forEach(wireControl);
   form.querySelectorAll("[data-pick-list]").forEach(wirePickList);
   form.querySelectorAll("[data-tiers]").forEach(wireTiers);
+  wireDependents(form);
 }
 
 /* ---- one job's sheet ----------------------------------------------------
@@ -1103,6 +1104,7 @@ function drawSheet(name) {
   form.querySelectorAll("[data-key]").forEach(wireControl);
   form.querySelectorAll("[data-pick-list]").forEach(wirePickList);
   form.querySelectorAll("[data-tiers]").forEach(wireTiers);
+  wireDependents(form);
 
   // What this job leaves behind in its own section, said as a number so it is
   // clear the card is a shortcut and not the whole truth.
@@ -1666,6 +1668,26 @@ function markdownish(text) {
   return escapeHtml(text || "")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+}
+
+/* A setting that only means something with another one's value is greyed out
+   until that value is chosen. */
+function wireDependents(form) {
+  for (const f of Object.values(fieldsByKey())) {
+    if (!f.only_with) continue;
+    const find = (key) => form.querySelector(`[data-key="${key}"]`);
+    const el = find(f.key);
+    if (!el) continue;
+    const [key, wanted] = f.only_with;
+    const other = find(key);
+    const update = () => {
+      const value = other ? other.value : (fieldsByKey()[key] || {}).value;
+      el.disabled = String(value) !== wanted;
+      el.closest(".field").classList.toggle("field-off", el.disabled);
+    };
+    if (other) other.addEventListener("change", update);
+    update();
+  }
 }
 
 function wireControl(el) {

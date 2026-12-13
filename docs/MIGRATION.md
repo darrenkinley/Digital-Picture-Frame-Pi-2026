@@ -41,7 +41,7 @@ settings.
 | `fps` | the loop is adaptive — full rate while something moves, **no frames at all** while a still picture is up |
 | `mat_resource_folder` | mats are generated, including the paper grain. Nothing to install |
 | `image_attr` | all metadata is published; there is no allow-list to maintain |
-| `sort_cols` | `slideshow.order`: `shuffle`, `random`, `date_desc`, `date_asc`, `name`, `folder`, `recent`, `least_played` |
+| `sort_cols` | `slideshow.order`: `shuffle`, `random`, `date_desc`, `date_asc`, `name`, `folder`, `recent`, `least_played`, `1_of_N` |
 | `update_interval` | inotify notices new files in seconds; `library.rescan_interval` is only a backstop |
 | `peripherals.buttons` | keys are mapped in `input.keymap` using evdev names (`KEY_RIGHT`, `KEY_SPACE`); GPIO pins in `input.gpio_buttons` |
 | `http.path` | the web UI ships inside the package |

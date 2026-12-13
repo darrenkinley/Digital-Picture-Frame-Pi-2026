@@ -33,6 +33,21 @@ DEFAULT_CONFIG_PATHS = (
 # Sections
 # --------------------------------------------------------------------------
 
+#: Settings whose name in the file, on the page and in every dotted path is
+#: not one Python allows for an attribute.
+FILE_NAMES = {"one_of_n": "1_of_N", "one_of_n_repeat": "1_of_N_repeat"}
+_ATTRIBUTES = {name: attribute for attribute, name in FILE_NAMES.items()}
+
+
+def setting_name(attribute: str) -> str:
+    """What a setting is called everywhere outside the Python code."""
+    return FILE_NAMES.get(attribute, attribute)
+
+
+def _attribute(name: str) -> str:
+    return _ATTRIBUTES.get(name, name)
+
+
 @dataclass
 class DisplayConfig:
     backend: str = "auto"                 # auto | kms | headless
@@ -66,6 +81,8 @@ class SlideshowConfig:
     transition: str = "fade"              # or "random"
     transition_time: float = 2.5
     order: str = "shuffle"
+    one_of_n: int = 1                     # 1_of_N in the file; see FILE_NAMES
+    one_of_n_repeat: bool = False
     recent_days: int = 7
     reshuffle_after: int = 1
     portrait_pairs: bool = False
@@ -551,7 +568,8 @@ class Config:
 
     # -- saving ------------------------------------------------------------
     def as_dict(self) -> dict:
-        out = {f.name: asdict(getattr(self, f.name))
+        out = {f.name: {setting_name(k): v
+                        for k, v in asdict(getattr(self, f.name)).items()}
                for f in fields(self) if f.name != "source_path"}
         return out
 
@@ -589,8 +607,8 @@ class Config:
     def get(self, dotted: str, default: Any = None) -> Any:
         node: Any = self
         for part in dotted.split("."):
-            if is_dataclass(node) and hasattr(node, part):
-                node = getattr(node, part)
+            if is_dataclass(node) and hasattr(node, _attribute(part)):
+                node = getattr(node, _attribute(part))
             elif isinstance(node, dict) and part in node:
                 node = node[part]
             else:
@@ -610,11 +628,11 @@ class Config:
                 raise KeyError(dotted)
         leaf = parts[-1]
         if is_dataclass(node):
-            if leaf not in {f.name for f in fields(node)}:
+            if leaf not in _hints(type(node)):
                 raise KeyError(dotted)
             value = _coerce(value, _hints(type(node)).get(leaf), dotted)
             value = _vet(dotted, value)
-            setattr(node, leaf, value)
+            setattr(node, _attribute(leaf), value)
         elif isinstance(node, dict):
             node[leaf] = value
         else:
@@ -684,26 +702,25 @@ def set_time_locale(name: str) -> bool:
 
 @functools.cache
 def _hints(cls: type) -> dict[str, Any]:
-    """Resolved type hints.  ``from __future__ import annotations`` makes every
+    """Resolved type hints, by setting name.  ``from __future__ import annotations`` makes every
     annotation a string, so they have to be evaluated once, here."""
     import typing
 
     try:
-        return typing.get_type_hints(cls)
+        return {setting_name(k): v for k, v in typing.get_type_hints(cls).items()}
     except Exception:  # pragma: no cover - exotic forward refs
-        return {f.name: f.type for f in fields(cls)}
+        return {setting_name(f.name): f.type for f in fields(cls)}
 
 
 def _apply(section: Any, values: dict, prefix: str) -> None:
     known = _hints(type(section))
-    valid = {f.name for f in fields(section)}
     for key, value in values.items():
-        if key not in valid:
+        if key not in known:
             _log.warning("ignoring unknown config key %s.%s", prefix, key)
             continue
         try:
             dotted = f"{prefix}.{key}"
-            setattr(section, key, _vet(dotted, _coerce(value, known.get(key), dotted)))
+            setattr(section, _attribute(key), _vet(dotted, _coerce(value, known.get(key), dotted)))
         except (TypeError, ValueError) as exc:
             _log.warning("bad value for %s.%s (%s); keeping the default",
                          prefix, key, exc)
@@ -729,6 +746,8 @@ def _vet(dotted: str, value: Any) -> Any:
     """
     from . import uischema
 
+    if dotted == "slideshow.order" and value == "1 of N":
+        return "1_of_N"                   # as the menu spells it
     allowed = uischema.CHOICES.get(dotted)
     if allowed and isinstance(value, str):
         match = {c.casefold(): c for c in allowed}.get(value.strip().casefold())
