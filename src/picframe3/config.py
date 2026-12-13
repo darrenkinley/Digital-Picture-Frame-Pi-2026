@@ -54,6 +54,11 @@ class DisplayConfig:
     backend: str = "auto"                 # auto | kms | headless
     device: str | None = None          # /dev/dri/card1; None = autodetect
     connector: str | None = None       # HDMI-A-1; None = first connected
+    #: A second monitor on the other HDMI port, with a slideshow of its own
+    #: (Raspberry Pi 5).  It gets its own settings and web page, one port up
+    #: from this one, from ``screen2.yaml`` beside this file, which is made
+    #: from these settings the first time.  See :mod:`picframe3.screens`.
+    second_screen: bool = False
     #: Which mode to set, as ``1920x1080`` or ``3840x2160@30``.  Empty takes
     #: the connector's preferred mode, which is the right answer for almost
     #: every panel.  It is not the right answer when the preferred mode is one
@@ -149,6 +154,9 @@ class ViewerConfig:
     #: own colour taken from the photograph.
     mat_auto_inner_color: bool = True
     mat_bevel_width: int = 5
+    #: Videos in the same mat as photographs (issue #27).  Off, a video
+    #: plays letterboxed over the whole screen, as it always has.
+    mat_videos: bool = False
     #: Where the light on the mat comes from: ``lamp`` (a thin, sharp shadow
     #: under one lamp up and to the left), ``top_left`` (the same direction,
     #: soft, as by a window) or ``even`` (the same soft shadow on every edge).
@@ -202,6 +210,11 @@ class ViewerConfig:
 @dataclass
 class LibraryConfig:
     picture_folders: list[str] = field(default_factory=lambda: ["~/Pictures"])
+    #: Play a USB stick while one is plugged in (issue #4).  The Pi mounts it
+    #: at /media/usb (picframe3.usb); with this on, the frame shows only the
+    #: stick's pictures while it is in and goes back to the picture folders
+    #: when it is pulled out.
+    usb_stick: bool = False
     database: str = "~/.local/share/picframe3/library.db3"
     follow_links: bool = False
     include_videos: bool = True

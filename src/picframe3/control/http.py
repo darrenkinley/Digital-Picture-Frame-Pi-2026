@@ -688,6 +688,16 @@ class HttpServer:
             return {"log": await _in_thread(read_log_tail, 60)}
 
         # -- syncthing -------------------------------------------------
+        def _screen_one_only() -> None:
+            """Syncthing and the mailbox belong to screen 1 of two."""
+            from ..screens import screen_number
+
+            if screen_number() == 2:
+                raise HTTPException(403, "screen 2 leaves this to screen 1; "
+                                         "use screen 1's page")
+
+        screen_one = [*guard, Depends(_screen_one_only)]
+
         # Syncthing is another program with its own web interface, and this is
         # not an attempt to reimplement it: it is the four things somebody
         # setting up a frame needs before Syncthing's own page is any use --
@@ -698,7 +708,7 @@ class HttpServer:
 
             return await _in_thread(sync_module.status, self.app.config)
 
-        @api.post("/api/sync/switch", dependencies=guard)
+        @api.post("/api/sync/switch", dependencies=screen_one)
         async def sync_switch(body: dict | None = None):
             """Turn Syncthing on -- installing it if it is missing -- or off.
 
@@ -716,7 +726,7 @@ class HttpServer:
             self.app.save_config()
             return {"ok": True, "enabled": on}
 
-        @api.post("/api/sync/folder", dependencies=guard)
+        @api.post("/api/sync/folder", dependencies=screen_one)
         async def sync_folder():
             """Create or re-align the frame's folder, and its own web page."""
             from .. import sync as sync_module
@@ -733,7 +743,7 @@ class HttpServer:
                 raise HTTPException(503, str(exc)) from exc
             return await _in_thread(sync_module.status, self.app.config)
 
-        @api.post("/api/sync/device", dependencies=guard)
+        @api.post("/api/sync/device", dependencies=screen_one)
         async def sync_add_device(body: dict | None = None):
             """Pair with another machine and share the pictures with it."""
             from .. import sync as sync_module
@@ -748,7 +758,7 @@ class HttpServer:
                 raise HTTPException(400, str(exc)) from exc
             return await _in_thread(sync_module.status, self.app.config)
 
-        @api.post("/api/sync/device/remove", dependencies=guard)
+        @api.post("/api/sync/device/remove", dependencies=screen_one)
         async def sync_remove_device(body: dict | None = None):
             from .. import sync as sync_module
 
@@ -765,7 +775,7 @@ class HttpServer:
             """When the frame last looked into the mailbox, and what it found."""
             return self.app.mail.snapshot()
 
-        @api.post("/api/mail/check", dependencies=guard)
+        @api.post("/api/mail/check", dependencies=screen_one)
         async def mail_check():
             """Look into the mailbox now, and answer when it is done.
 
@@ -1164,9 +1174,10 @@ class HttpServer:
 
     def _vet_setting(self, key: str, value: Any) -> None:
         """Refuse a setting that would make the frame write somewhere it should not."""
+        from ..screens import refusal
         from ..uischema import check_path_setting
 
-        problem = check_path_setting(key, value, self.app.config)
+        problem = check_path_setting(key, value, self.app.config) or refusal(key)
         if problem:
             raise HTTPException(400, problem)
 
@@ -1354,8 +1365,7 @@ class HttpServer:
         """The library grid's folder dropdown: every folder with pictures, and
         the folders above them up to the picture folders themselves, each with
         the number of pictures in it and below it.  Called in a thread."""
-        roots = [os.path.expanduser(p).rstrip("/")
-                 for p in self.app.config.library.picture_folders]
+        roots = [os.path.expanduser(p).rstrip("/") for p in self.app.picture_roots()]
         counts: dict[str, int] = {}
         for path, count in self.app.library.folders():
             counts[path] = counts.get(path, 0) + count

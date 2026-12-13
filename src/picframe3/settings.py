@@ -25,7 +25,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from . import uischema
+from . import screens, uischema
 from .config import set_time_locale
 from .control.power import PowerSchedule
 from .folder_config import ORDER_KEYS
@@ -140,6 +140,7 @@ class ConfigApplier:
                     key_order=geocode_module.key_order_for(cfg.detail, cfg.key_order),
                     suppress=cfg.suppress,
                     language=cfg.language,
+                    shared_slot=screens.geocode_slot(),
                 )
                 if frame.scanner is not None:
                     frame.scanner.geocoder = frame.geocoder

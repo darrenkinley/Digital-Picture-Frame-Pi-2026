@@ -112,6 +112,7 @@ the Pi and nothing to rebuild when Mesa updates.
 - **Video** playback with audio, hardware decoding where the Pi provides it —
   4K on a Pi 5, up to 1080p on a Pi 4 *(see [which Raspberry
   Pi](docs/INSTALL.md#which-raspberry-pi))*
+  — and, if you like, in the same mat as the photographs
 - **HEIC/HEIF** (iPhone) support
 - **Photographs that arrive by themselves** — the setup offers Syncthing
   alongside the file share, installs it, points it at the picture folder and
@@ -120,6 +121,9 @@ the Pi and nothing to rebuild when Mesa updates.
 - **Photographs by mail** — the frame looks into a mailbox now and then and
   puts the pictures and videos from known senders on the wall, for family
   members who would rather send an email than install anything
+- **Pictures from a USB stick** — plug one in and the frame shows what is on
+  it; pull it out and the usual pictures come back. No fstab line, no
+  terminal
 - **Filter what is shown** — by folder, tags, place and date range, from the
   web UI or from Home Assistant, with a live count of how many pictures a
   filter selects before it is applied. Tags are the keywords already in your
@@ -143,6 +147,9 @@ the Pi and nothing to rebuild when Mesa updates.
 - Keyboard, touchscreen gestures, mouse, and GPIO buttons — read from evdev, so
   they work with no desktop installed
 - Night-time screen-off and evening-dimming schedules
+- **Two screens on one Pi 5** — a monitor on each HDMI port, each with its
+  own slideshow, settings and web page *(see [two
+  screens](docs/INSTALL.md#two-screens-on-one-pi))*
 - **A motion sensor** — a PIR or an mmWave module on the GPIO header turns the
   screen on when somebody walks in and off when the room has been empty for a
   while, inside the night schedule. Set up on the settings page, where the

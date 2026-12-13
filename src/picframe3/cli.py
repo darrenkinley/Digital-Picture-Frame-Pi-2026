@@ -46,6 +46,11 @@ def setup_logging(level: str = "INFO", file: str = "", journald: bool = True) ->
         fmt = "%(name)s: %(message)s"
     else:
         fmt = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+    from .screens import screen_number
+
+    if screen_number():
+        # Two screens write into one journal; each line says whose it is.
+        fmt = f"[screen {screen_number()}] {fmt}"
     stream = logging.StreamHandler(sys.stderr)
     stream.setFormatter(logging.Formatter(fmt, datefmt="%H:%M:%S"))
     root.addHandler(stream)
@@ -80,9 +85,31 @@ def cmd_run(args) -> int:
         config.http.enabled = False
     if args.interval:
         config.slideshow.interval = args.interval
+    from . import screens
+
+    kept_clear: list[str] = []
+    if screens.screen_number() == 2:
+        kept_clear = _keep_clear_of_screen_one(config)
+    supervising = config.display.second_screen and not screens.screen_number()
+    # The supervisor logs to the journal only: screen 1 writes logging.file,
+    # and two processes rotating one file lose lines.
     setup_logging(args.log_level or config.logging.level,
-                  config.logging.file, config.logging.journald)
+                  "" if supervising else config.logging.file, config.logging.journald)
     _log.info("picframe3 %s starting", __version__)
+    if kept_clear:
+        _log.info("screen 2 leaves to screen 1: %s", ", ".join(kept_clear))
+
+    if supervising:
+        try:
+            code = screens.supervise(config, args)
+        except screens.SingleScreen as exc:
+            setup_logging(args.log_level or config.logging.level,
+                          config.logging.file, config.logging.journald)
+            _log.warning("two screens are switched on, but %s; showing one screen", exc)
+        else:
+            if code == screens.RESTART and not PicFrame.under_systemd():
+                return _exec_again()
+            return code
 
     frame = PicFrame(config)
 
@@ -121,6 +148,22 @@ def cmd_run(args) -> int:
                   QUIT_EXIT_CODE)
         return QUIT_EXIT_CODE
     return code
+
+
+def _keep_clear_of_screen_one(config: Config) -> list[str]:
+    """Screen 2 of two: nothing that screen 1 already does, nothing it uses.
+
+    Before logging is set up, because ``logging.file`` is one of the things
+    kept apart; the caller says what was changed once it can.
+    """
+    from . import screens
+
+    main_path = os.environ.get(screens.MAIN_CONFIG_ENV, "")
+    try:
+        main = Config.load(main_path or None)
+    except Exception:
+        main = Config()
+    return screens.enforce(config, main)
 
 
 def _power_off() -> int:
@@ -173,9 +216,19 @@ def _restart(frame) -> int:
     with the arguments it was given.  This happens after the event loop has
     finished and ``shutdown()`` has run, so nothing is still holding the card.
     """
+    from .screens import screen_number
+
+    if screen_number():
+        _log.info("exiting for restart; screen %d is started again", screen_number())
+        return 0
     if frame.under_systemd():
         _log.info("exiting for restart; systemd will start picframe3 again")
         return 0
+    return _exec_again()
+
+
+def _exec_again() -> int:
+    """Start this command again in place, for a frame started by hand."""
     executable = sys.argv[0]
     _log.info("restarting: %s %s", executable, " ".join(sys.argv[1:]))
     try:
@@ -207,15 +260,22 @@ def cmd_scan(args) -> int:
                             key_order=config.geo.key_order,
                             suppress=config.geo.suppress,
                             language=config.geo.language)
+    from . import usb
+
+    # The USB stick's folder is one of the frame's folders when it is switched
+    # on: left out here, a scan with pruning would take everything indexed
+    # from the stick for a folder taken out of the settings.
+    stick = bool(config.library.usb_stick) and not args.folder
     scanner = Scanner(
         library,
-        args.folder or config.library.picture_folders,
+        args.folder or usb.scan_roots(config.library.picture_folders, stick),
         follow_links=config.library.follow_links,
         geocoder=geocoder,
         include_videos=config.library.include_videos,
         ignore_hidden=config.library.ignore_hidden,
         exclude=config.library.exclude,
         prune_max_fraction=config.library.prune_max_fraction,
+        mounted_roots=[usb.MOUNT_POINT] if stick else [],
     )
 
     def progress(n: int, path: str) -> None:
@@ -410,6 +470,19 @@ def cmd_doctor(args) -> int:
         else:
             ok &= check("DRM display", False, "no connected outputs",
                         "check the HDMI cable, or run with --backend headless to test")
+        if config.display.second_screen:
+            from . import screens
+
+            where = (f"settings in {screens.second_config_path(config)}, "
+                     f"page on port {screens.second_port(config)}")
+            if len(outputs) >= 2:
+                check("second screen", True, where)
+            else:
+                # Not a failure: screen 2 waits for its monitor and starts
+                # when one is plugged in or switched on.
+                check("second screen", True,
+                      f"switched on, but only {len(outputs)} monitor connected; "
+                      f"screen 2 starts when the second one is ({where})")
     except Exception as exc:
         ok &= check("DRM display", False, str(exc),
                     "install libdrm2 and add this user to the 'video' group")
@@ -493,6 +566,15 @@ def cmd_doctor(args) -> int:
         ok &= check(f"picture folder {folder}", exists,
                     "" if exists else "missing",
                     f"mkdir -p {path}   (or change library.picture_folders)")
+    if config.library.usb_stick:
+        from . import usb
+        from .wizard import USB_RULE
+
+        rule = os.path.exists(USB_RULE)
+        ok &= check("USB stick mounting", rule, USB_RULE if rule else "rule missing",
+                    "picframe3 setup   (puts the rule that mounts a stick in place)")
+        present = usb.stick_present()
+        print(f"   note: USB stick {'in, at ' + usb.MOUNT_POINT if present else 'not plugged in'}")
     try:
         from .library.db import Library
 
@@ -971,6 +1053,7 @@ def cmd_uninstall(args) -> int:
         UPDATE_HELPER,
         UPDATE_POLKIT_RULE,
         UPDATE_UNIT,
+        USB_RULE,
         rule_on_disk,
         run_root,
         say,
@@ -997,6 +1080,11 @@ def cmd_uninstall(args) -> int:
         if shutil.which("udevadm"):
             run_root(["udevadm", "control", "--reload"])
         say(f"removed {UDEV_RULE} (input and DRM device permissions)")
+    if os.path.exists(USB_RULE):
+        run_root(["rm", "-f", USB_RULE])
+        if shutil.which("udevadm"):
+            run_root(["udevadm", "control", "--reload"])
+        say(f"removed {USB_RULE} (mounting a USB stick)")
 
     # The Syncthing switch, but never Syncthing itself: it may well be
     # keeping folders that have nothing to do with the frame, and a package
