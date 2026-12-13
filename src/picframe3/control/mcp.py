@@ -465,6 +465,12 @@ class McpEndpoint:
             await asyncio.sleep(SETTLE_SECONDS)       # let the setting land first
             now = app.config.as_dict()[section][name]
             saved = False
+            source = app.setting_sources().get(key)
+            if source:
+                return {"key": key, "value": now, "saved": False,
+                        "takes_effect": "at once",
+                        "note": f"changed only for the pictures {source} applies to, "
+                                "until the frame restarts; edit that file to keep it"}
             if args.get("save"):
                 # On the loop, as the REST route does: saving also writes the
                 # playlist order into the index, whose connection is this

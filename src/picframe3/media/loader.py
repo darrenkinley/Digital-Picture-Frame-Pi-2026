@@ -62,9 +62,11 @@ class SlideLoader:
         )
         self._pending: asyncio.Future | None = None
         self._pending_metas: list[PhotoMeta] | None = None
+        self._pending_options: PrepareOptions | None = None
 
     # -- synchronous core --------------------------------------------------
-    def _prepare_sync(self, metas: Sequence[PhotoMeta]) -> PreparedSlide | None:
+    def _prepare_sync(self, metas: Sequence[PhotoMeta],
+                      options: PrepareOptions | None = None) -> PreparedSlide | None:
         t0 = time.monotonic()
         primary = metas[0]
         if primary.is_video:
@@ -84,7 +86,7 @@ class SlideLoader:
                 is_video=True,
                 video_path=primary.path,
             )
-        image = prepare(metas, self.screen_size, self.options)
+        image = prepare(metas, self.screen_size, options or self.options)
         if image is None:
             return None
         return PreparedSlide(image=image, metas=list(metas), elapsed=time.monotonic() - t0)
@@ -93,7 +95,8 @@ class SlideLoader:
     async def load(self, metas: Sequence[PhotoMeta]) -> PreparedSlide | None:
         """Prepare now, awaiting the worker."""
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._pool, self._prepare_sync, list(metas))
+        return await loop.run_in_executor(
+            self._pool, self._prepare_sync, list(metas), self.options)
 
     def prefetch(self, metas: Sequence[PhotoMeta]) -> None:
         """Start preparing a slide in the background; result collected later."""
@@ -101,10 +104,14 @@ class SlideLoader:
             self._pending.cancel()
         loop = asyncio.get_running_loop()
         self._pending_metas = list(metas)
-        self._pending = loop.run_in_executor(self._pool, self._prepare_sync, list(metas))
+        self._pending_options = self.options
+        self._pending = loop.run_in_executor(
+            self._pool, self._prepare_sync, list(metas), self.options)
 
     def prefetched_for(self, metas: Sequence[PhotoMeta]) -> bool:
         if self._pending is None or self._pending_metas is None:
+            return False
+        if self._pending_options != self.options:     # made with other settings
             return False
         return [m.path for m in self._pending_metas] == [m.path for m in metas]
 

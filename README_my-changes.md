@@ -24,7 +24,6 @@ Keep your `main` as an untouched copy of Wolfgang's `main`, and make all your ow
 ## Getting Wolfgang's updates into your fork and onto this Pi
 
 From inside `~/bin/Digital-Picture-Frame-Pi-2026`:
-
 ```bash
 git checkout main
 git fetch upstream                  # download Wolfgang's new commits
@@ -105,11 +104,11 @@ If you'd like Wolfgang to take one of your changes, push the branch to your fork
 gh pr create --repo sapnho/Digital-Picture-Frame-Pi-2026
 ```
 
-## Installing picframe3 from the `my-changes` branch
+# Installing picframe3 from the `my-changes` branch
 
 It goes to the same place as the current install, and you launch it the same way. Running `bash packaging/install.sh` from the clone, with `my-changes` checked out, replaces the installed version. It doesn't install a second copy alongside.
 
-### Where it's installed
+## Where it's installed
 
 The script sees a `pyproject.toml` one folder above itself, so it installs from the clone rather than from GitHub. It finds a working install already there and treats this as an update:
 
@@ -118,13 +117,34 @@ The script sees a `pyproject.toml` one folder above itself, so it installs from 
 
 pip copies the code into the virtual environment. The frame runs that copy, not the files in the clone. If you edit the clone later, re-run the installer to put the changes on the frame.
 
-### How to launch it
+## How to launch it
 
 - **The command:** `picframe3`, which is on your PATH. It's a link at `/usr/local/bin/picframe3` pointing to `~/.local/share/picframe3/venv/bin/picframe3`.
 - **The frame service:** `picframe3@darrenk`, managed with `sudo systemctl start|stop|restart picframe3@darrenk`. It runs `~/.local/share/picframe3/venv/bin/picframe3 run`.
 
-### What happens when you run the installer
+## What happens when you run the installer
 
 - **The running frame:** if the service is running, the installer restarts it and the frame switches to the `my-changes` code straight away.
 - **The version number:** stays the same unless you change it in `pyproject.toml`, so `picframe3 --version` won't show whether you're running your branch or Wolfgang's code.
 - **Going back:** check out `main` and run the installer again. Running `~/bin/install.sh` also goes back to Wolfgang's code, because it downloads his GitHub version.
+
+# How to check which picframe3 is running
+
+```bash
+# Where the installed copy came from (your clone, or a /tmp download from GitHub)
+cat ~/.local/share/picframe3/venv/lib/python3.13/site-packages/picframe3-*.dist-info/direct_url.json
+
+# Which branch and commit the clone is on
+git -C ~/bin/Digital-Picture-Frame-Pi-2026 log --oneline -1 --decorate
+
+# When the frame last started (it should be after the install)
+systemctl status picframe3@darrenk
+
+# The installed version: a "+darren" suffix means it's built from my-changes
+picframe3 --version
+```
+
+The version is set in two places, and both need the same `+darren` suffix:
+
+- `version` in `pyproject.toml`
+- `__version__` in `src/picframe3/__init__.py` (this is what `picframe3 --version` prints)

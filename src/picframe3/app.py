@@ -15,6 +15,13 @@ from . import settings as settings_module
 from .config import Config, set_time_locale
 from .control.power import BacklightControl, PowerSchedule
 from .events import Action, Bus, Command, State
+from .folder_config import (
+    FOLDER_KEYS,
+    ORDER_KEY,
+    FolderConfig,
+    FolderView,
+    selected_folder,
+)
 from .gfx import Renderer, create_backend, transitions
 from .gfx import overlays as overlay_builders
 from .gfx.textstyle import TextStyle
@@ -22,7 +29,14 @@ from .health import Health
 from .library.ai_tags import AiTags
 from .library.db import Library, Record
 from .library.digest import file_digest
-from .library.playlist import ANY_OTHER, ORDER_STATE_KEY, Filters, Playlist, starting_order
+from .library.playlist import (
+    ANY_OTHER,
+    ORDER_MODES,
+    ORDER_STATE_KEY,
+    Filters,
+    Playlist,
+    starting_order,
+)
 from .library.removed import JOURNAL_NAME, RemovalLog, free_path
 from .library.scanner import Scanner
 from .mail import MailWatch
@@ -57,9 +71,23 @@ def _encode_png(pixels) -> bytes:
     Image.fromarray(pixels, "RGBA").convert("RGB").save(buf, "PNG", compress_level=3)
     return buf.getvalue()
 
+#: What ``library.subfolder`` was in the file when the folder last selected on
+#: the running frame was remembered.
+SUBFOLDER_STATE_KEY = "playlist_subfolder_configured"
+
+
+def _folder_of(group: list[Record]) -> str | None:
+    """The folder whose settings a slide uses: the first picture's, of a pair."""
+    return os.path.dirname(group[0].path) if group else None
+
+
 class PicFrame:
     def __init__(self, config: Config):
         self.config = config
+        self.folders = FolderConfig()
+        #: Counts up whenever another picture brought other settings with it, so
+        #: an open settings page knows to read them again.
+        self._settings_serial = 0
         self.bus = Bus()
         self.started = time.monotonic()
         self._stop = asyncio.Event()
@@ -110,6 +138,8 @@ class PicFrame:
         #: memory.  Kept so a remembered choice can tell whether the file has
         #: been edited since (see ``playlist.starting_order``).
         self._file_order = config.slideshow.order
+        #: The same for the selected folder, ``library.subfolder``.
+        self._file_subfolder = config.library.subfolder
         #: Set by the restart command; the CLI reads it after the loop ends.
         self.restart_requested = False
         #: Set by the shutdown command.  The CLI powers the Pi off once the
@@ -169,6 +199,108 @@ class PicFrame:
         #: loop that draws the screen.
         self._stats_cache: dict[str, Any] = {}
         self._stats_at = -1e9
+
+    # ------------------------------------------------------------------
+    # The configuration: the main file, and what the picture's folder changes
+    # ------------------------------------------------------------------
+    @property
+    def config(self) -> Config:
+        """The settings in force for the picture on screen.
+
+        ``base_config`` with the ``config.yaml`` files of the picture's folders
+        over it (see :mod:`picframe3.folder_config`) -- and simply
+        ``base_config`` itself when there are none.
+        """
+        return self._view.config
+
+    @config.setter
+    def config(self, value: Config) -> None:
+        self.base_config = value
+        self._view = FolderView(value)
+
+    def _config_for(self, group: list[Record]) -> Config:
+        """The settings a group of pictures will be shown with."""
+        return self.folders.view(self.base_config, _folder_of(group)).config
+
+    def prepare_options_for(self, group: list[Record]) -> PrepareOptions:
+        return self._prepare_options(self._config_for(group))
+
+    def _pair_rules(self, folder: str) -> tuple[bool, bool]:
+        """Whether an upright picture in *folder* is paired, and only within it."""
+        cfg = self.folders.view(self.base_config, folder).config.slideshow
+        return self.pairs_fit(cfg.portrait_pairs), bool(cfg.portrait_pairs_same_folder)
+
+    def _view_for(self, group: list[Record]) -> FolderView:
+        """The settings for a group, with the order of the selected folder."""
+        library = self.base_config.library
+        filters = getattr(self.playlist, "filters", None)
+        subfolder = filters.subfolder if filters is not None else library.subfolder
+        return self.folders.view(
+            self.base_config, _folder_of(group),
+            selected_folder(library.picture_folders, subfolder or ""))
+
+    def _main_order(self) -> str:
+        """The playlist order apart from what a selected folder makes of it."""
+        if self.playlist is None or ORDER_KEY in self._view.sources:
+            return self.base_config.slideshow.order
+        return self.playlist.order
+
+    def use_settings_for(self, group: list[Record]) -> None:
+        """Switch to the settings of the folder this group is in, and to the
+        order of the folder the filter selects."""
+        old, new = self._view, self._view_for(group)
+        self._view = new
+        order = new.config.slideshow.order
+        if (ORDER_KEY in old.sources or ORDER_KEY in new.sources) and (
+                order in ORDER_MODES and order != self.playlist.order):
+            self.playlist.set_order(order)
+            self._settings_serial += 1
+            _log.info("playlist order %s, from %s", order,
+                      new.label(new.sources[ORDER_KEY]) if ORDER_KEY in new.sources
+                      else "the main configuration")
+        changed = [key for key in sorted(FOLDER_KEYS)
+                   if old.config.get(key) != new.config.get(key)]
+        if changed or old.sources != new.sources:
+            self._settings_serial += 1
+        renderer = self.renderer
+        if not changed or renderer is None:
+            return
+        cfg = new.config
+        renderer.transition_name = cfg.slideshow.transition
+        renderer.transition_time = cfg.slideshow.transition_time
+        renderer.transition_pool = transitions.resolve_pool(
+            cfg.slideshow.transition_choices)
+        renderer.background = tuple(cfg.display.background)
+        if "display.brightness" in changed and self.display_on:
+            level = self.power.brightness(default=cfg.display.brightness)
+            renderer.brightness = level
+            if self.backlight.available:
+                self.backlight.set(level)
+        if "viewer.locale" in changed:
+            set_time_locale(cfg.viewer.locale)
+        if "viewer.overlay_image" in changed:
+            renderer.set_overlay("user", None)
+            self._overlay_mtime = None
+        self._clock_minute = None
+
+    def _keep_setting(self, key: str, value: Any) -> None:
+        """Remember a setting just changed in ``config``, where it belongs.
+
+        A value the picture's folder decides is changed for that folder, until
+        its file is edited or the frame restarts.  Anything else is the main
+        configuration's, and waits there to be saved.
+        """
+        source = self._view.sources.get(key)
+        if source is not None:
+            self.folders.edit(source, key, value)
+            return
+        if self.config is not self.base_config:
+            self.base_config.set(key, value)
+        self._config_dirty = True
+
+    def setting_sources(self) -> dict[str, str]:
+        """The settings the picture's folders decide, and the file that does."""
+        return {key: self._view.label(path) for key, path in self._view.sources.items()}
 
     def _scan_exclusions(self) -> list[str]:
         """Folder names the scanner skips -- including the frame's own bin.
@@ -265,8 +397,14 @@ class PicFrame:
         )
 
         filters = Filters.from_dict(self.library.get_state("playlist_filters") or {})
-        if cfg.library.subfolder:
-            filters.subfolder = cfg.library.subfolder
+        # The folder last selected on the frame is still selected, unless the
+        # file has been given another one since.  The setting says so too, or
+        # the settings page would show no folder while the frame plays one.
+        remembered = self.library.get_state(SUBFOLDER_STATE_KEY)
+        if (self._file_subfolder != remembered if remembered is not None
+                else self._file_subfolder):
+            filters.subfolder = self._file_subfolder
+        cfg.library.subfolder = filters.subfolder
         filters.include_videos = cfg.library.include_videos
         self.playlist = Playlist(
             self.library,
@@ -282,6 +420,7 @@ class PicFrame:
             portrait_pairs=self.pairs_fit(cfg.slideshow.portrait_pairs),
             pairs_same_folder=cfg.slideshow.portrait_pairs_same_folder,
         )
+        self.playlist.pair_rules = self._pair_rules
         self.playlist.use_ai_tags = bool(cfg.mcp.use_ai_tags)
         # The last order somebody picked is the order in force, so the running
         # configuration says so too.  Without this the settings page and the
@@ -291,19 +430,22 @@ class PicFrame:
         self.loader = SlideLoader(
             self.screen_size, self._prepare_options()
         )
+        self.remember_subfolder()
+        self.use_settings_for([])           # the selected folder's order, if it has one
         _log.info("picframe3 %s ready on %s", __version__, self.backend.describe())
         # For the Update button's helper, which waits for exactly this before
         # it calls an update a success (and puts the old version back if it
         # never comes).
         mark_running(__version__)
 
-    def _prepare_options(self) -> PrepareOptions:
-        v = self.config.viewer
+    def _prepare_options(self, cfg: Config | None = None) -> PrepareOptions:
+        cfg = cfg or self.config
+        v = cfg.viewer
         return PrepareOptions(
             fit=v.fit,
             fit_choices=tuple(v.fit_choices or ("mat",)),
             fit_close=v.fit_close,
-            background=tuple(int(c * 255) for c in self.config.display.background[:3]),
+            background=tuple(int(c * 255) for c in cfg.display.background[:3]),
             blur_amount=v.blur_amount,
             blur_zoom=v.blur_zoom,
             blur_dim=v.blur_dim,
@@ -323,13 +465,13 @@ class PicFrame:
                 light=v.mat_light,
                 tolerance=v.mat_tolerance,
             ),
-            portrait_pairs=self.pairs_fit(self.config.slideshow.portrait_pairs),
+            portrait_pairs=self.pairs_fit(cfg.slideshow.portrait_pairs),
             kenburns_headroom=(
-                self.config.slideshow.kenburns_zoom
-                if self.config.slideshow.kenburns else 1.0
+                cfg.slideshow.kenburns_zoom
+                if cfg.slideshow.kenburns else 1.0
             ),
-            kenburns_pan=(self.config.slideshow.kenburns
-                          and self.config.slideshow.kenburns_style == "pan"),
+            kenburns_pan=(cfg.slideshow.kenburns
+                          and cfg.slideshow.kenburns_style == "pan"),
         )
 
     # ------------------------------------------------------------------
@@ -589,8 +731,10 @@ class PicFrame:
 
     def pairs_fit(self, wanted: bool) -> bool:
         """Two upright photos side by side only make sense on a wide screen."""
+        if not wanted:
+            return False
         width, height = self.screen_size
-        return bool(wanted) and width > height
+        return width > height
 
     def on_slide_shown(self, group: list[Record]) -> None:
         """Everything outside the slideshow that a new picture has to touch."""
@@ -1054,7 +1198,7 @@ class PicFrame:
         elif action is Action.CLOCK_TOGGLE:
             self.config.viewer.show_clock = not self.config.viewer.show_clock
             self._clock_minute = None
-            self._config_dirty = True        # it is a setting, and it is unsaved
+            self._keep_setting("viewer.show_clock", self.config.viewer.show_clock)
             self._dirty = True
         elif action is Action.SET_CONFIG:
             self._apply_setting(payload.get("key", ""), payload.get("value"))
@@ -1098,6 +1242,7 @@ class PicFrame:
         if new.subfolder != self.config.library.subfolder:
             self.config.library.subfolder = new.subfolder
             self._config_dirty = True
+        self.use_settings_for(self.current)     # another folder, perhaps another order
         _log.info("filter: %s (%d pictures)", new.describe(), self.playlist.size)
 
     def folder_choices(self) -> list[str]:
@@ -1184,7 +1329,7 @@ class PicFrame:
         # on a device whose logs nobody ever rotates.
         shown = uischema.REDACTED if key in uischema.SECRETS else repr(applied)
         _log.info("config %s = %s", key, shown)
-        self._config_dirty = True
+        self._keep_setting(key, applied)
         if uischema.needs_restart(key):
             self._restart_needed.add(key)
         self.applier.apply(key)
@@ -1199,25 +1344,35 @@ class PicFrame:
         "restart required" list is rebuilt from what actually changed rather
         than emptied.
         """
-        if not self.config.source_path:
+        if not self.base_config.source_path:
             return
         try:
-            fresh = Config.from_file(self.config.source_path)
+            fresh = Config.from_file(self.base_config.source_path)
         except Exception as exc:
             _log.error("cannot reload config: %s", exc)
             return
         before = self.config.as_dict()
         file_order = fresh.slideshow.order
+        file_subfolder = fresh.library.subfolder
+        if file_subfolder == self._file_subfolder:
+            # Nor is it a reason to leave the folder that is selected.
+            fresh.library.subfolder = self.base_config.library.subfolder
         if self.playlist and file_order == self._file_order:
             # The file's order has not been touched since it was last read or
             # written, so a reload is no reason to throw away the order last
             # picked on the web page or in Home Assistant.
-            fresh.slideshow.order = self.playlist.order
+            fresh.slideshow.order = self._main_order()
         self.config = fresh
         self._file_order = file_order
-        changed = settings_module.changed_keys(before, fresh.as_dict())
+        self._file_subfolder = file_subfolder
+        # The folders' files are read again too, and still apply on top.
+        self.folders.forget()
+        self._view = self._view_for(self.current)
+        self._settings_serial += 1
+        changed = settings_module.changed_keys(before, self.config.as_dict())
         self._restart_needed = settings_module.restart_required(changed)
         self.applier.apply_all(changed)
+        self.remember_subfolder()
         # After applying, not before: applying the brightness goes through
         # set_brightness(), which quite rightly marks the configuration dirty.
         # Clearing first left every reload reporting unsaved changes for ever.
@@ -1733,7 +1888,7 @@ class PicFrame:
             self.backlight.set(value)
         # It is a setting like any other, and a frame that says "no unsaved
         # changes" after the brightness was turned down loses it on restart.
-        self._config_dirty = True
+        self._keep_setting("display.brightness", value)
         self._dirty = True
 
     # ------------------------------------------------------------------
@@ -1903,6 +2058,11 @@ class PicFrame:
             scanning=self._scanning,
             restart_required=sorted(self._restart_needed),
             unsaved_changes=self._config_dirty,
+            folder_settings={
+                "folder": self._view.folder,
+                "files": [self._view.label(path) for path in self._view.files],
+                "serial": self._settings_serial,
+            },
             can_restart=True,
             can_shutdown=self.can_power_off(),
             library=self._library_stats(),
@@ -2007,13 +2167,31 @@ class PicFrame:
 
     # ------------------------------------------------------------------
     def save_config(self, path: str | None = None) -> str:
-        """Write the running configuration to disk and clear the dirty flag."""
-        target = self.config.save(path) if path else self.config.save()
+        """Write the running configuration to disk and clear the dirty flag.
+
+        The main one: what the folders' own files change stays in those.
+        """
+        target = self.base_config.save(path) if path else self.base_config.save()
         self._config_dirty = False
-        self._file_order = self.config.slideshow.order
+        self._file_order = self.base_config.slideshow.order
+        self._file_subfolder = self.base_config.library.subfolder
         self.remember_order()
-        _log.info("configuration written to %s", target or self.config.source_path)
-        return target or self.config.source_path or ""
+        self.remember_subfolder()
+        _log.info("configuration written to %s", target or self.base_config.source_path)
+        return target or self.base_config.source_path or ""
+
+    def remember_subfolder(self) -> None:
+        """Note which folder the file named when the filter was remembered.
+
+        The filter itself is kept in the index.  This is what tells a folder
+        edited into the file afterwards from one that was there all along.
+        """
+        if not self.playlist or not self.library:
+            return
+        try:
+            self.library.set_state(SUBFOLDER_STATE_KEY, self._file_subfolder)
+        except Exception:                   # pragma: no cover - index unwritable
+            _log.exception("could not remember the selected folder")
 
     def remember_order(self) -> None:
         """Keep the playlist order across a restart, even if never saved."""
@@ -2021,7 +2199,7 @@ class PicFrame:
             return
         try:
             self.library.set_state(ORDER_STATE_KEY, {
-                "order": self.playlist.order, "configured": self._file_order,
+                "order": self._main_order(), "configured": self._file_order,
             })
         except Exception:                   # pragma: no cover - index unwritable
             _log.exception("could not remember the playlist order")

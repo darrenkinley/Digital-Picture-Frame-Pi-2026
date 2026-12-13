@@ -137,6 +137,10 @@ class State:
     #: Settings changed but not yet written to the config file.  A restart
     #: would lose them, so the page says so before offering the button.
     unsaved_changes: bool = False
+    #: The folder of the picture on screen, the config.yaml files in the
+    #: picture folders its settings come from (after the main one), and a
+    #: number that changes when another picture brought other settings.
+    folder_settings: dict[str, Any] = field(default_factory=dict)
     #: Whether the frame can restart itself at all.
     can_restart: bool = True
     #: Whether the frame can power the Pi off.  False where there is no
