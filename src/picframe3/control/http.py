@@ -51,7 +51,11 @@ try:
         Response,
         status,
     )
-    from fastapi.responses import FileResponse, StreamingResponse  # noqa: F401
+    from fastapi.responses import (  # noqa: F401
+        FileResponse,
+        RedirectResponse,
+        StreamingResponse,
+    )
     from fastapi.security import HTTPBasic, HTTPBasicCredentials  # noqa: F401
     from fastapi.staticfiles import StaticFiles  # noqa: F401
     from pydantic import BaseModel, ConfigDict  # noqa: F401
@@ -82,6 +86,48 @@ if HAVE_FASTAPI:
             response = super().file_response(*args, **kwargs)
             response.headers["Cache-Control"] = "no-cache"
             return response
+
+    class _FullPage(_WebPage):
+        """The full interface, except that a phone asking for ``/`` gets the lite one.
+
+        Only the bare address is redirected.  ``/index.html`` is always the
+        full interface, on every device, so the lite page has something to
+        link to that cannot send the reader back where they came from.
+        """
+
+        async def get_response(self, path, scope):
+            if (path in (".", "") and is_phone(_header(scope, "user-agent"))
+                    and os.path.isfile(os.path.join(LITE_ROOT, "index.html"))):
+                # Never kept by the browser: deleting the lite page has to
+                # bring the full one back on the next visit.
+                return RedirectResponse("/lite/", status_code=302,
+                                        headers={"Cache-Control": "no-store"})
+            return await super().get_response(path, scope)
+
+    class _LitePage(_WebPage):
+        """The owner's own page, read from disk on every request.
+
+        The folder may appear, change or go away while the frame runs, so a
+        missing one is a 404 rather than Starlette's complaint (a 500).
+        """
+
+        async def check_config(self):
+            return None
+
+
+#: The lite interface.  In the owner's home rather than in the package, so it
+#: can be edited without a reinstall or a restart, and an update leaves it be.
+LITE_ROOT = os.path.expanduser("~/.config/picframe3/lite")
+
+
+def is_phone(user_agent: str) -> bool:
+    """Does this browser say it is a phone?
+
+    Every phone browser puts "Mobi" in its User-Agent, and computers do not.
+    Android tablets leave it out; older iPads include it but have room for the
+    full interface.  "Request desktop site" on a phone drops it as well.
+    """
+    return "Mobi" in user_agent and "iPad" not in user_agent
 
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
@@ -1147,8 +1193,11 @@ class HttpServer:
             self.app.bus.submit(command)
             return {"ok": True, "action": command.action.value}
 
+        # Above "/", which would otherwise answer for everything below it.
+        api.mount("/lite", _LitePage(directory=LITE_ROOT, html=True, check_dir=False),
+                  name="lite")
         if os.path.isdir(WEB_ROOT):
-            api.mount("/", _WebPage(directory=WEB_ROOT, html=True), name="web")
+            api.mount("/", _FullPage(directory=WEB_ROOT, html=True), name="web")
         else:  # pragma: no cover
             _log.warning("web assets missing at %s", WEB_ROOT)
         return api
