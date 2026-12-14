@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f2f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171514" media="(prefers-color-scheme: dark)">
+<title>Picture Frame</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>Picture Frame</strong>
+  <span id="status" role="status">Connecting…</span>
+</header>
+
+<main>
+  <section class="picture">
+    <div class="stage">
+      <img id="preview" alt="The picture on the frame" hidden>
+      <p id="empty">No picture yet</p>
+    </div>
+    <h1 id="title">—</h1>
+    <p id="details"></p>
+  </section>
+
+  <section class="controls">
+    <div class="buttons">
+      <button data-action="previous">Previous</button>
+      <button data-action="toggle_pause" id="pause" class="primary">Pause</button>
+      <button data-action="next">Next</button>
+    </div>
+
+    <label for="folder">Folder</label>
+    <select id="folder"><option value="">All folders</option></select>
+
+    <label for="brightness">Brightness <output id="brightness-out"></output></label>
+    <input id="brightness" type="range" min="5" max="100" value="100">
+
+    <div class="buttons two">
+      <button data-action="display_toggle" id="power">Screen off</button>
+      <button id="restart">Restart</button>
+    </div>
+
+    <p id="error" role="alert" hidden></p>
+
+    <!-- The words are filled in by the frame. -->
+    <button class="card" data-job="pacing" hidden></button>
+
+    <!-- /index.html, not "/": a phone asking for "/" is sent back here. -->
+    <a href="/index.html">All settings</a>
+  </section>
+</main>
+
+<!-- What a card opens. -->
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <div class="sheet-head">
+    <div>
+      <small id="sheet-kicker"></small>
+      <h2 id="sheet-title"></h2>
+      <p id="sheet-state"></p>
+    </div>
+    <button id="sheet-close">Close</button>
+  </div>
+  <div id="sheet-form"></div>
+  <div class="sheet-foot">
+    <p id="sheet-note" role="status"></p>
+  </div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

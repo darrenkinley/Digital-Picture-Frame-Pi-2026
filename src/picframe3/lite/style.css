@@ -1,0 +1,140 @@
+/* Change the look here. The colours come first, light and then dark. */
+@font-face {
+  font-family: "Archivo";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/archivo-latin.woff2") format("woff2");
+}
+:root {
+  color-scheme: light dark;
+  --bg: #f3f2f2;
+  --panel: #ffffff;
+  --line: #8a8585;
+  --text: #201e1d;
+  --muted: #605d5d;
+  --primary: #201e1d;
+  --primary-text: #ffffff;
+  --link: #ae1800;
+  --error: #8c1c14;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171514;
+    --panel: #262322;
+    --line: #77706e;
+    --text: #f3f2f2;
+    --muted: #b5afae;
+    --primary: #f3f2f2;
+    --primary-text: #171514;
+    --link: #ff8a73;
+    --error: #ff9d92;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.4 "Archivo", system-ui, sans-serif;
+}
+header, main { max-width: 1200px; margin: 0 auto; padding: 14px 16px; }
+header { display: flex; justify-content: space-between; gap: 16px; }
+#status, #details { color: var(--muted); }
+
+/* The picture */
+.stage {
+  display: grid;
+  place-items: center;
+  height: 42vh;
+  height: 42svh;
+  background: #171514;
+  color: #f3f2f2;
+}
+.stage img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.stage p { padding: 16px; text-align: center; }
+h1 { margin: 12px 0 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+#details { margin: 2px 0 0; min-height: 1.4em; overflow-wrap: anywhere; }
+
+/* The controls */
+.controls { display: grid; gap: 8px; margin-top: 14px; align-content: start; }
+.buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+button, select {
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  touch-action: manipulation;       /* quick taps on Next must not zoom */
+}
+button { font-weight: 600; cursor: pointer; }
+button:active { opacity: .6; }
+button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+label { display: flex; justify-content: space-between; margin-top: 8px; }
+input[type="range"] { width: 100%; height: 36px; margin: 0; accent-color: var(--text); }
+.buttons.two { grid-template-columns: repeat(2, 1fr); margin-top: 8px; }
+#error { margin: 4px 0; color: var(--error); }
+a { justify-self: start; padding: 12px 0; color: var(--link); }
+
+/* The settings cards, and what they open */
+.card { display: grid; gap: 2px; padding: 12px; text-align: left; font-weight: 400; margin-top: 8px; }
+.card + .card { margin-top: 0; }
+.card span, #sheet-state, .hint { color: var(--muted); overflow-wrap: anywhere; }
+.card span { font-size: 15px; }
+.card small, #sheet-kicker { color: var(--muted); font-size: 13px; }
+
+dialog {
+  width: min(560px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+.sheet-head, .sheet-foot { position: sticky; z-index: 1; padding: 12px 16px; background: var(--bg); }
+.sheet-head { top: 0; display: flex; gap: 12px; justify-content: space-between; align-items: start;
+              padding-top: max(12px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+.sheet-head button { width: auto; flex: none; }
+.sheet-head h2 { margin: 0; font-size: 21px; line-height: 1.25; }
+.sheet-foot { bottom: 0; padding-bottom: max(12px, env(safe-area-inset-bottom));
+              border-top: 1px solid var(--line); }
+#sheet-state, #sheet-note { margin: 2px 0 0; font-size: 15px; }
+#sheet-note { margin: 0; }
+#sheet-note.bad { color: var(--error); }
+#sheet-form { padding: 0 16px 16px; }
+.field { padding: 12px 0; }
+.field + .field { border-top: 1px solid var(--line); }
+.field.off { opacity: .5; }
+.field label { margin: 0 0 6px; gap: 12px; align-items: center; font-weight: 600; }
+.field input:not([type="checkbox"]) {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.field input[type="checkbox"] { flex: none; width: 28px; height: 28px; margin: 4px; accent-color: var(--text); }
+.hint { margin: 6px 0 0; font-size: 14px; }
+.restart { color: var(--link); font-weight: 400; }
+
+/* A computer, or a phone on its side: picture left, controls right */
+@media (min-width: 700px) {
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
+  .stage { height: 68vh; height: 68svh; }
+  .controls { margin-top: 0; }
+}
