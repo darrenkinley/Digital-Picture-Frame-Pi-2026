@@ -54,6 +54,33 @@ $("restart").onclick = async () => {
   fail("The frame has not come back yet.");
 };
 
+/* The Pi powers off, and only the power switch brings it back. Unsaved
+   settings are saved first, as a restart does. */
+let goingDown = false;      // asked to shut down
+let wentDown = false;       // and since then out of reach
+$("shutdown").onclick = async () => {
+  if (!confirm((state && state.unsaved_changes ? "Save the settings and shut the frame down?"
+    : "Shut the frame down?") + "\n\nThe Pi powers off. The frame comes back only when the " +
+    "power is switched off and on again.")) return;
+  const button = $("shutdown");
+  button.disabled = true;
+  button.textContent = "Shutting down…";
+  goingDown = true;
+  let text = "Powering off. Wait for the screen to go dark before pulling the plug.";
+  try {
+    const reply = await fetch("/api/shutdown?save=true", { method: "POST" });
+    if (!reply.ok) {
+      const answer = await reply.json().catch(() => ({}));
+      text = answer.detail || `The frame could not shut down (error ${reply.status}).`;
+      goingDown = false;
+      button.disabled = false;
+      button.textContent = "Shutdown";
+    }
+  } catch (err) { /* it went down before it could answer: that is expected */ }
+  $("error").textContent = text;
+  $("error").hidden = false;
+};
+
 $("folder").onchange = () => post("/api/filters", { folder: $("folder").value });
 
 $("brightness").oninput = () => {
@@ -81,6 +108,7 @@ function drawFolders() {
 }
 
 function draw(next) {
+  if (wentDown) { location.reload(); return; }      // switched on again: start afresh
   const before = state && state.filters && state.filters.subfolder;
   state = next;
   const picture = state.current || {};
@@ -88,6 +116,9 @@ function draw(next) {
   $("status").textContent = !state.display_on ? "Screen is off"
     : state.paused ? "Paused" : "Playing";
   $("pause").textContent = state.paused ? "Resume" : "Pause";
+  $("caption").textContent = state.show_info ? "Hide caption" : "Show caption";
+  $("caption").dataset.action = state.show_info ? "info_hide" : "info_show";
+  $("shutdown").hidden = !state.can_shutdown;
   $("power").textContent = state.display_on ? "Screen off" : "Screen on";
 
   // The file's time is in the address because ids are reused after a rescan.
@@ -357,6 +388,7 @@ function connect() {
   stream.onmessage = (event) => draw(JSON.parse(event.data));
   stream.onerror = () => {
     disconnect();
+    wentDown = goingDown;
     $("status").textContent = "Not connected, trying again…";
     retry = setTimeout(connect, 3000);
   };
