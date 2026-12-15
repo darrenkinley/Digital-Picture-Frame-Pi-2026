@@ -225,6 +225,10 @@ class LibraryConfig:
     scan_on_start: bool = True
     deleted_folder: str = "~/.local/share/picframe3/deleted"
     subfolder: str = ""                   # live filter, changeable at runtime
+    #: Short names for folders with long ones: {"Maui": "2024/20241102 - Maui"}.
+    #: Only a way to fill in ``subfolder``; which alias is "selected" is never
+    #: stored, so the two cannot disagree.
+    folder_aliases: dict = field(default_factory=dict)
     #: The largest share of the index a single scan may delete.  A picture
     #: folder on a USB stick or a network share is simply *absent* for a
     #: moment now and then, and every file under it then looks deleted; without

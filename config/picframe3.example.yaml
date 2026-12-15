@@ -292,6 +292,10 @@ library:
   # Show only pictures whose path contains this. Pick one of your folders,
   # or type any part of a path. Empty shows everything.
   subfolder: ''
+  # Short names for folders with long ones, offered in a menu above “Show
+  # only this subfolder”. Each is a name and a folder, written from the
+  # picture folder down (2024/20241102 - Maui) or in full.
+  folder_aliases: {}
   # How much of the index one scan may drop, as a fraction. A picture folder
   # on a stick or a share is briefly absent now and then, and every file
   # under it then looks deleted — this is what stops that from throwing away

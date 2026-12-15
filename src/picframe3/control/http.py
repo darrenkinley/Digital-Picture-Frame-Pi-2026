@@ -637,8 +637,13 @@ class HttpServer:
             viewer = self.app.config.viewer
             languages = await _in_thread(locales.options, viewer.locale,
                                          viewer.date_format)
+            names = await _in_thread(self.app.folder_choices)
+            aliases = await _in_thread(self._alias_options)
             return schema(self.app.config,
-                          extra_options={"folders": options, "locales": languages},
+                          extra_options={"folders": options, "locales": languages,
+                                         "folder-names": [{"name": n, "label": n}
+                                                          for n in names],
+                                         "aliases": aliases},
                           folder_files=self.app.setting_sources())
 
         @api.patch("/api/config", dependencies=guard)
@@ -1277,6 +1282,7 @@ class HttpServer:
             "total": self.app.library.stats().get("files", 0),
             "folders": [{"name": name, "count": count}
                         for name, count in self._folder_counts()],
+            "aliases": self._alias_options(),
             "tags": self._tag_options(),
             "locations": [{"name": p, "count": n}
                           for p, n in self.app.library.locations()[:200]],
@@ -1409,6 +1415,15 @@ class HttpServer:
                 if name in path:
                     counts[name] = counts.get(name, 0) + count
         return sorted(counts.items())
+
+    def _alias_options(self) -> list[dict[str, Any]]:
+        """The folder aliases, each with the number of pictures it would show.
+        Nought is how a folder since renamed or deleted gives itself away.
+        Called in a thread."""
+        folders = self.app.library.folders()
+        return [{**alias, "count": sum(n for path, n in folders
+                                       if alias["folder"].lower() in path.lower())}
+                for alias in self.app.folder_aliases()]
 
     def _library_folders(self) -> list[tuple[str, int]]:
         """The library grid's folder dropdown: every folder with pictures, and

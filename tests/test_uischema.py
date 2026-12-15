@@ -47,7 +47,7 @@ def test_every_section_is_introduced(built):
 
 def test_every_control_can_be_drawn(built):
     known = {"bool", "int", "number", "text", "secret", "select", "datalist",
-             "csv", "numbers", "json", "pick", "pick-string", "tiers"}
+             "csv", "numbers", "json", "pick", "pick-string", "tiers", "aliases"}
     for section in built["sections"]:
         for f in section["fields"]:
             assert f["kind"] in known, f
@@ -63,9 +63,9 @@ def test_every_option_list_the_controls_ask_for_exists(built):
             if not f["options"]:
                 continue
             assert f["options"] in built["options"], f["key"]
-            # `folders` is filled in by the running frame from the library, so
-            # it is legitimately empty here.
-            if f["options"] != "folders":
+            # These are filled in by the running frame from the library, so
+            # they are legitimately empty here.
+            if f["options"] not in ("folders", "folder-names"):
                 assert built["options"][f["options"]], f["key"]
 
 
