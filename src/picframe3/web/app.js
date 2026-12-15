@@ -1085,6 +1085,7 @@ function drawSettings() {
   form.querySelectorAll("[data-tiers]").forEach(wireTiers);
   wireDependents(form);
   wireAlternatives(form);
+  wireAliases(form);
 }
 
 /* ---- one job's sheet ----------------------------------------------------
@@ -1120,6 +1121,7 @@ function drawSheet(name) {
   form.querySelectorAll("[data-tiers]").forEach(wireTiers);
   wireDependents(form);
   wireAlternatives(form);
+  wireAliases(form);
 
   // What this job leaves behind in its own section, said as a number so it is
   // clear the card is a shortcut and not the whole truth.
@@ -1495,7 +1497,7 @@ function optionList(name) {
 function fieldControl(f) {
   const wrap = document.createElement("div");
   wrap.className = "field";
-  const wide = ["pick", "pick-string", "json", "tiers"].includes(f.kind);
+  const wide = ["pick", "pick-string", "json", "tiers", "aliases"].includes(f.kind);
   if (wide) wrap.classList.add("field-wide");
 
   let control;
@@ -1551,6 +1553,9 @@ function fieldControl(f) {
     case "tiers":
       control = tiersEditor(f);
       break;
+    case "aliases":
+      control = aliasEditor(f);
+      break;
     case "csv":
       control = `<input type="text" data-key="${escapeHtml(f.key)}" data-kind="csv" ` +
                 `value="${escapeHtml((f.value || []).join(", "))}" ` +
@@ -1591,6 +1596,7 @@ function fieldControl(f) {
 /* A switch that is the alternative to another one goes into the same box,
    next to it; anything else gets a box of its own. */
 function addField(form, f) {
+  if (f.key === "library.subfolder") form.appendChild(aliasPicker());
   const el = fieldControl(f);
   const other = f.instead_of && form.querySelector(`[data-key="${f.instead_of}"]`);
   if (!other) return form.appendChild(el);
@@ -1602,6 +1608,117 @@ function addField(form, f) {
     box.appendChild(half);
   }
   box.classList.add("field-pair");
+}
+
+/* ---- folder aliases ------------------------------------------------------
+   Short names for long folders.  Picking one only fills in "Show only this
+   subfolder" below it: the menu has no setting of its own, so it shows
+   whichever alias matches that box, however the box came to say it. */
+function aliasPicker() {
+  const wrap = document.createElement("div");
+  wrap.className = "field";
+  wrap.innerHTML = `<label for="alias-pick">Folder alias</label>
+    <select id="alias-pick"></select>
+    <div class="hint">Fills in the subfolder below.
+      <button class="linkish" type="button">Add or change aliases</button></div>`;
+  return wrap;
+}
+
+function fillAliases(form) {
+  const pick = form.querySelector("#alias-pick");
+  const box = form.querySelector('[data-key="library.subfolder"]');
+  if (!pick || !box) return;
+  const aliases = optionList("aliases");
+  const now = box.value.trim().replace(/\/+$/, "");
+  const match = aliases.findIndex((a) => now && (a.folder === now || a.path === now));
+  const none = !aliases.length ? "No aliases yet" : now ? "(no alias for this folder)"
+    : "Choose an alias…";
+  pick.innerHTML = `<option value="" disabled>${none}</option>` + aliases.map((a, i) =>
+    `<option value="${i}" title="${escapeHtml(a.folder)}">` +
+    `${escapeHtml(a.name)}  (${fmt(a.count)})</option>`).join("");
+  pick.value = match < 0 ? "" : String(match);
+  pick.disabled = !aliases.length;
+}
+
+function wireAliases(form) {
+  const pick = form.querySelector("#alias-pick");
+  const box = form.querySelector('[data-key="library.subfolder"]');
+  if (pick && box) {
+    fillAliases(form);
+    pick.onchange = () => {
+      box.value = optionList("aliases")[Number(pick.value)].folder;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    box.addEventListener("change", () => fillAliases(form));
+    pick.closest(".field").querySelector(".linkish").onclick = async () => {
+      await closeSheet();
+      showAll("library");
+      $("#settings [data-aliases]")?.scrollIntoView({ block: "center" });
+    };
+  }
+  form.querySelectorAll("[data-aliases]").forEach(wireAliasEditor);
+}
+
+function aliasRow(name, folder) {
+  return `<div class="alias-row">
+    <input type="text" class="alias-name" value="${escapeHtml(name)}"
+           placeholder="short name" aria-label="Short name">
+    <input type="text" class="alias-folder" list="alias-folders" value="${escapeHtml(folder)}"
+           placeholder="folder" aria-label="Folder">
+    <button class="btn" type="button" data-remove>Remove</button>
+  </div>`;
+}
+
+function aliasEditor(f) {
+  // Alphabetical, compared the way the frame sorts the menu (app.folder_aliases).
+  const low = ([name]) => name.trim().toLowerCase();
+  const sorted = Object.entries(f.value || {})
+    .sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0));
+  return `<div data-aliases data-key="${escapeHtml(f.key)}" data-kind="list">
+    <div class="alias-rows">${sorted
+      .map(([name, folder]) => aliasRow(name, folder)).join("")}</div>
+    <datalist id="alias-folders">${optionList(f.options).map((o) =>
+      `<option value="${escapeHtml(o.name)}">`).join("")}</datalist>
+    <button class="btn" type="button" data-add-alias>Add an alias</button>
+  </div>`;
+}
+
+function wireAliasEditor(box) {
+  const rows = box.querySelector(".alias-rows");
+  const commit = async () => {
+    const value = {};
+    for (const row of rows.children) {
+      const name = row.querySelector(".alias-name").value.trim();
+      const folder = row.querySelector(".alias-folder").value.trim();
+      if (!name || !folder) continue;              // still being filled in
+      if (Object.hasOwn(value, name)) {
+        $("#saved").textContent = `Two aliases are called “${name}” — not saved`;
+        return;
+      }
+      value[name] = folder;
+    }
+    await send("set_config", { key: box.dataset.key, value });
+    const n = Object.keys(value).length;
+    $("#saved").textContent = `${box.dataset.key} = ${n} alias${n === 1 ? "" : "es"}` +
+      "  (not yet written to the config file)";
+    // The menu above offers what the frame makes of them, so ask it -- and
+    // leave the rows alone, because one of them may be half typed.
+    await new Promise((done) => setTimeout(done, 300));
+    SCHEMA = await api("/api/config/schema");
+    fillAliases($("#settings"));
+  };
+  box.onchange = () => commit().catch(() => {
+    $("#saved").textContent = "The frame did not take the aliases. Try again.";
+  });
+  box.onclick = (e) => {
+    if (e.target.closest("[data-add-alias]")) {
+      rows.insertAdjacentHTML("beforeend", aliasRow("", ""));
+      rows.lastElementChild.querySelector(".alias-name").focus();
+    } else if (e.target.closest("[data-remove]")) {
+      e.target.closest(".alias-row").remove();
+      box.onchange();
+    }
+  };
 }
 
 /* ---- address tiers -------------------------------------------------------

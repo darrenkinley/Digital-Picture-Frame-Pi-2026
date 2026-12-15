@@ -621,6 +621,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin-top: 6px; }
 }
 .field input.bad, .field textarea.bad { border-color: var(--danger); }
 
+/* ---- folder aliases ---- */
+.alias-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.alias-row .alias-name { flex: 1 1 130px; width: auto; min-width: 0; }
+.alias-row .alias-folder { flex: 3 1 240px; width: auto; min-width: 0; }
+
 /* ---- address tiers ---- */
 .field label + .hint { margin: 0 0 8px; }
 .tiers-text {

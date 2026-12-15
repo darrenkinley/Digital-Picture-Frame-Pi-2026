@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let shown = "";             // which picture the preview holds
 let folders = [];
+let aliases = [];           // short names for folders, defined on the full page
 let adjusting = false;      // a finger is on the brightness slider
 let stream = null;
 let retry = null;
@@ -81,6 +82,9 @@ $("shutdown").onclick = async () => {
   $("error").hidden = false;
 };
 
+$("alias").onchange = () =>
+  post("/api/filters", { folder: aliases[Number($("alias").value)].folder });
+
 $("folder").onchange = () => post("/api/filters", { folder: $("folder").value });
 
 $("brightness").oninput = () => {
@@ -105,6 +109,16 @@ function drawFolders() {
   }
   select.replaceChildren(...options);
   select.value = current;
+
+  // The alias menu shows whichever alias stands for the folder now selected.
+  const now = current.replace(/\/+$/, "");
+  const match = aliases.findIndex((a) => now && (a.folder === now || a.path === now));
+  const hint = new Option(now ? "(no alias for this folder)" : "Choose an alias…", "");
+  hint.disabled = true;
+  $("alias").replaceChildren(hint,
+    ...aliases.map((a, i) => new Option(`${a.name} (${a.count})`, i)));
+  $("alias").value = match < 0 ? "" : String(match);
+  $("alias-box").hidden = !aliases.length;
 }
 
 function draw(next) {
@@ -371,7 +385,9 @@ async function loadFolders() {
   try {
     const reply = await fetch("/api/filters");
     if (!reply.ok) return;
-    folders = (await reply.json()).folders;
+    const answer = await reply.json();
+    folders = answer.folders;
+    aliases = answer.aliases || [];
     drawFolders();
   } catch (err) { /* the status line already says the frame is out of reach */ }
 }

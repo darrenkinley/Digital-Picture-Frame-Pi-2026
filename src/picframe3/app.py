@@ -1351,6 +1351,32 @@ class PicFrame:
                     out.append(name)
         return sorted(out)
 
+    def folder_aliases(self) -> list[dict[str, str]]:
+        """``library.folder_aliases`` as a menu offers it, sorted by name.
+
+        ``folder`` is written the way :meth:`folder_choices` writes it, however
+        it was typed, so that picking an alias and picking the folder itself
+        select the same thing.  ``path`` is the same folder in full, which is
+        how the settings page's own folder list writes it.
+        """
+        roots = [os.path.abspath(os.path.expanduser(p)) for p in self.picture_roots()]
+        out = []
+        for name, folder in self.config.library.folder_aliases.items():
+            name, folder = str(name).strip(), str(folder or "").strip()
+            full = os.path.expanduser(folder).rstrip("/")
+            if not name or not full:
+                continue
+            path = full
+            if full.startswith("/"):
+                root = next((r for r in roots if full.startswith(r + "/")), None)
+                if root is not None:
+                    full = full[len(root) + 1:]
+            elif roots:
+                path = next((p for p in (os.path.join(r, full) for r in roots)
+                             if os.path.isdir(p)), os.path.join(roots[0], full))
+            out.append({"name": name, "folder": full, "path": path})
+        return sorted(out, key=lambda a: a["name"].casefold())
+
     def _filters_payload(self) -> dict[str, Any]:
         if self.playlist is None:
             return {}
