@@ -4,13 +4,17 @@ I started my picture frame journey in December 2024 with Geek Toolkit's Dynafram
 
 Dynaframe Pro is now available for the RPi 5, we have even more photos sitting on a computer that we never look at and more acceptable wall mount frame TVs are now available. It's time to revisit this project but using something open source that can be tweaked to my liking.
 
-I investigated [Picframe](https://picframe.github.io/) and [PictureFrame powered by pi3d](https://github.com/helgeerbe/picframe) before discovering [sapnho Wolfgang Männel's amazing picframe rewrite](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026).
+I investigated [Picframe](https://picframe.github.io/) and [PictureFrame powered by pi3d](https://github.com/helgeerbe/picframe) before discovering [sapnho Wolfgang Männel's](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026) amazing picframe rewrite.
 
 My fork of Wolfgang's project has the following changes, to my liking;
 
   - per directory configuration settings
+  - Order: "1 of N" with repeat/stop following set
+  - directory aliases
+  - HTML lite interface
+  - README_my-changes.md
 
-I am not a programmer so Claude Opus 5.5 is doing the work under my guidance.
+I am not a programmer so Claude Opus 5.5 is doing the work under my guidance and helping me to apply Wolfgang's updates.
 
 # Keeping a fork of Wolfgang's picframe3 up to date
 
