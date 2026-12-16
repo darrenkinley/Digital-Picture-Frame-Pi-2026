@@ -2,6 +2,54 @@
  "repo": "https://github.com/sapnho/Digital-Picture-Frame-Pi-2026",
  "versions": [
   {
+   "version": "3.36.0",
+   "date": "2026-12-16",
+   "items": [
+    {
+     "text": "Find duplicate files in the Library and move the extra copies to the Removed list (#31)",
+     "issues": [
+      31
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.35.2",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "The page header shows the frame's hostname instead of Picture Frame (#30)",
+     "issues": [
+      30
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.35.1",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Save button shows progress; Library folder lists refresh after uploads and mail; Upload icon and hint; one clean arrow in drop-down lists (#30)",
+     "issues": [
+      30
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.35.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Upload from the web page with drop and folders; one scrollbar in Settings; mail skips pictures the frame already has (#30)",
+     "issues": [
+      30
+     ]
+    }
+   ]
+  },
+  {
    "version": "3.34.4",
    "date": "2026-12-15",
    "items": [

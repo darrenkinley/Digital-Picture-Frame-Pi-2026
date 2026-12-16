@@ -157,7 +157,7 @@ Where the photographs are and how they are indexed.
 
 | key | type | default | |
 |---|---|---|---|
-| `picture_folders` | list of strings | `['~/Pictures']` | One per line. `~` is your home directory. *(takes effect on restart)* |
+| `picture_folders` | list of strings | `['~/Pictures']` | `~` is your home directory. *(takes effect on restart)* |
 | `usb_stick` | boolean | `False` | Plug in a USB stick (exFAT or FAT32) and the frame shows only the pictures on it, within a few seconds of the stick being read. Pull it out and the slideshow goes back to the folders above. The stick appears as `/media/usb`; a stick with no pictures on it changes nothing. If you added a line for `/media/usb` to /etc/fstab by hand, take it out: the frame now mounts the stick itself. *(takes effect on restart)* |
 | `database` | string | `'~/.local/share/picframe3/library.db3'` | The index. Moving it starts an empty library. *(takes effect on restart)* *(advanced)* |
 | `follow_links` | boolean | `False` | Follow symbolic links while scanning. *(takes effect on restart)* *(advanced)* |
@@ -202,8 +202,18 @@ Photographs by mail — pictures that family and friends send to a mailbox end u
 | `mailbox` | string | `'INBOX'` | The folder in the mailbox to look in. `INBOX` unless a filter at the provider sorts the pictures somewhere else. *(advanced)* |
 | `senders` | list of strings | `[]` | Who may send pictures: `anna@example.com` for one address, `@example.com` for everybody at that domain, `*` for anybody. Empty takes nothing. A sender address is easy to forge, so mail that the provider itself marked as forged (DMARC) is left alone too, and the frame’s own address is best kept within the family. |
 | `check_minutes` | number | `15.0` | How often the frame looks. Mail from a whole backlog is fetched in steps of 25, a little after one another. |
-| `save_to` | string | `'Mail'` | The folder for the pictures, inside your first picture folder. Each file is named after the day the mail was sent, followed by its own name. Empty puts them straight into the picture folder. |
+| `save_to` | string | `'Mail'` | The folder for the pictures, inside your first picture folder. Each file is named after the day the mail was sent, followed by its own name. In the Library, pick this folder in the folder list to see just these pictures. Empty puts them straight into the picture folder. |
 | `after_fetch` | string | `'keep'` | **Keep** leaves every mail in the mailbox and remembers which ones it has already looked at. **Delete** deletes a mail once all its pictures are on the frame, which keeps a small mailbox from filling up. Mail from anybody else is never touched. |
+
+## `upload`
+
+Pictures from this page — drop photographs or whole folders onto the Library tab in a browser and they end up on the frame. You find them again in the Library, under the folder named below (Upload), and can filter by it there. Off until you switch it on.
+
+| key | type | default | |
+|---|---|---|---|
+| `enabled` | boolean | `False` | Let a browser put pictures and videos on the frame from the web page. Whoever can open this page can then add pictures, so with no password on the web interface (`http.auth_user`) that is anybody on your network. Pictures that are on the frame already are not saved a second time. |
+| `save_to` | string | `'Upload'` | The folder for the uploaded pictures, inside your first picture folder. A folder that is dropped on the page keeps its name as a subfolder here, up to four levels deep, and a name that is taken gets a number. Empty puts them straight into the picture folder. |
+| `max_file_mb` | integer | `500` | The largest single file the frame takes, in megabytes. A video from a phone is often a few hundred. The frame also refuses a file when the disk would be left with less than a quarter of a gigabyte. *(advanced)* |
 
 ## `geo`
 

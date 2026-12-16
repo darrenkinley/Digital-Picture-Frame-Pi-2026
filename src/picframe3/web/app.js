@@ -24,7 +24,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
     tab.classList.add("is-active");
     $(`#view-${tab.dataset.view}`).classList.add("is-active");
-    if (tab.dataset.view === "library") loadLibrary();
+    if (tab.dataset.view === "library") { loadLibrary(); loadUploadInfo(); refreshFolderLists(); }
     if (tab.dataset.view === "removed") loadRemoved();
     if (tab.dataset.view === "settings") loadSettings();
   });
@@ -131,6 +131,12 @@ function render(next) {
   state = next;
   $("#live").classList.toggle("on", !!state.running);
   const d = state.display || {};
+  // The frame's own name, so that several frames (or tabs) can be told apart.
+  const brand = d.hostname || "Picture Frame";
+  if ($("#brand-name").textContent !== brand) {
+    $("#brand-name").textContent = brand;
+    document.title = d.hostname ? `${d.hostname} \u00b7 Picture Frame` : "Picture Frame";
+  }
   $("#display-info").textContent = d.width
     ? `${d.screen ? `Screen ${d.screen} · ` : ""}${d.width}×${d.height} · ${d.refresh_hz}Hz · ${d.backend}`
     : "";
@@ -487,6 +493,42 @@ function drawLibraryCount() {
               : "the frame is showing all of them");
 }
 
+/* The folder lists are filled when the Library opens, and a folder that comes
+   into being later -- the first upload, the first picture mailed in -- was not
+   in them until the page was reloaded.  This reads both again and keeps what
+   is chosen. */
+function fillFilterFolders(rows) {
+  const target = $("#f-folder");
+  const chosen = target.value;
+  while (target.options.length > 1) target.remove(1);
+  rows.forEach((row) => {
+    const option = document.createElement("option");
+    option.value = row.name;
+    option.textContent = `${row.name} (${fmt(row.count)})`;
+    target.appendChild(option);
+  });
+  target.value = chosen;
+}
+async function fillGridFolders() {
+  const target = $("#folder");
+  const chosen = target.value;
+  const folders = await api("/api/library/folders");
+  while (target.options.length > 1) target.remove(1);
+  folders.forEach((f) => {
+    const opt = document.createElement("option");
+    opt.value = f.path;
+    opt.textContent = `${f.path.split("/").slice(-2).join("/")} (${f.count})`;
+    target.appendChild(opt);
+  });
+  target.value = chosen;
+}
+async function refreshFolderLists() {
+  try {
+    await fillGridFolders();
+    if (filterKnown) fillFilterFolders((await api("/api/filters")).folders);
+  } catch (err) { /* the lists stay as they were */ }
+}
+
 /* The panel's own contents: the folders, tags and places that exist. */
 async function loadFilterOptions() {
   if (filterKnown) return;
@@ -502,7 +544,7 @@ async function loadFilterOptions() {
     });
   };
   loadDateWindows();
-  fill("#f-folder", body.folders, true);
+  fillFilterFolders(body.folders);
   fill("#f-tag-list", body.tags, false);
   fill("#f-place-list", body.locations, false);
   showFilter(body.filters);
@@ -575,16 +617,428 @@ async function loadLibrary(more) {
   // A search reads one page and no more; everything else pages.
   $("#more").hidden = q !== "" || photos.length < LIBRARY_PAGE;
   drawLibraryCount();
-  if ($("#folder").options.length <= 1) {
-    const folders = await api("/api/library/folders");
-    folders.forEach((f) => {
-      const opt = document.createElement("option");
-      opt.value = f.path;
-      opt.textContent = `${f.path.split("/").slice(-2).join("/")} (${f.count})`;
-      $("#folder").appendChild(opt);
-    });
+  if ($("#folder").options.length <= 1) await fillGridFolders();
+}
+
+/* ------------------------------------------------------------ duplicates */
+/* Identical files, found by the frame in a thread of its own: the page starts
+   the check and asks again each second until it says it is done. Settling a
+   group moves the extra copies to the Removed tab -- nothing is deleted here. */
+let dupesTimer = null;
+
+function dupesClose() {
+  clearTimeout(dupesTimer);
+  dupesTimer = null;
+  $("#dupes").hidden = true;
+}
+$("#dupes-close").onclick = dupesClose;
+
+$("#dupes-open").onclick = async () => {
+  $("#dupes").hidden = false;
+  $("#dupes-list").innerHTML = "";
+  $("#dupes-all").hidden = true;
+  $("#dupes-status").textContent = "Starting…";
+  try {
+    await api("/api/duplicates/scan", { method: "POST" });
+  } catch (err) {
+    $("#dupes-status").textContent = `Could not start the check: ${err.message}`;
+    return;
+  }
+  dupesPoll();
+};
+
+async function dupesPoll() {
+  clearTimeout(dupesTimer);
+  let found;
+  try {
+    found = await api("/api/duplicates");
+  } catch (err) {
+    $("#dupes-status").textContent = `Could not read the result: ${err.message}`;
+    return;
+  }
+  if ($("#dupes").hidden) return;
+  drawDuplicates(found);
+  if (found.state === "running") dupesTimer = setTimeout(dupesPoll, 1000);
+}
+
+function drawDuplicates(found) {
+  const status = $("#dupes-status");
+  const all = $("#dupes-all");
+  const list = $("#dupes-list");
+  all.hidden = true;
+  if (found.state === "running") {
+    status.textContent = found.total
+      ? `Reading ${fmt(found.done)} of ${fmt(found.total)} files that could be copies…`
+      : "Looking…";
+    return;
+  }
+  if (found.state === "failed") {
+    status.textContent = `The check failed: ${found.error || "unknown error"}`;
+    return;
+  }
+  if (found.state !== "done") {
+    status.textContent = "";
+    return;
+  }
+  list.innerHTML = "";
+  if (!found.group_count) {
+    status.textContent = "No duplicates: every file in the library is different.";
+    return;
+  }
+  const n = found.group_count;
+  status.textContent =
+    `${fmt(n)} picture${n === 1 ? " exists" : "s exist"} more than once: ` +
+    `${fmt(found.extra_files)} extra cop${found.extra_files === 1 ? "y" : "ies"}, ` +
+    `${bytes(found.wasted_bytes)} in all.` +
+    (found.groups.length < n ? ` Showing the first ${fmt(found.groups.length)}.` : "") +
+    (found.unreadable ? ` ${fmt(found.unreadable)} could not be read and were skipped.` : "");
+
+  all.hidden = false;
+  all.textContent = `Remove all ${fmt(found.extra_files)} extra cop${
+    found.extra_files === 1 ? "y" : "ies"}`;
+  all.title = "In every group the first copy stays, the way it is chosen below.";
+  all.onclick = async () => {
+    if (!confirm(
+      `Keep one copy of each of the ${fmt(n)} pictures and move the other ` +
+      `${fmt(found.extra_files)} to the Removed tab?\n\n` +
+      "The copy that is selected in each group stays. You can put the others " +
+      "back, or delete them for good, from the Removed tab.")) return;
+    await dupesSettle({ all: true }, all);
+  };
+
+  found.groups.forEach((group, i) => list.appendChild(dupeRow(group, i)));
+}
+
+function dupeRow(group, i) {
+  const row = document.createElement("article");
+  row.className = "dupe";
+  const first = group[0];
+  const copies = group.map((f) =>
+    `<label class="copy" title="${escapeHtml(f.path)}">` +
+      `<input type="radio" name="dupe-${i}" value="${f.id}"${f.keep ? " checked" : ""}>` +
+      `<span class="path">${escapeHtml(f.path)}</span>` +
+      `<span class="when">${escapeHtml(new Date(f.mtime * 1000).toLocaleDateString())}</span>` +
+    `</label>`).join("");
+  row.innerHTML =
+    `<span class="shot"><img loading="lazy" alt="" src="${thumbUrl(first)}"></span>` +
+    `<div class="what">` +
+      `<strong>${escapeHtml(first.basename)}</strong>` +
+      `<div class="line">${group.length} copies, ${bytes(first.size)} each` +
+        `${first.is_video ? " · video" : ""} · keep:</div>` +
+      copies +
+    `</div>` +
+    `<div class="actions"></div>`;
+  row.querySelector("img").onload = (e) => e.target.classList.add("ready");
+  const button = document.createElement("button");
+  button.className = "btn";
+  button.type = "button";
+  button.textContent = "Remove the others";
+  button.title = "Keep the selected copy; move the rest to the Removed tab.";
+  button.onclick = async () => {
+    const keep = Number(row.querySelector("input:checked").value);
+    const remove = group.map((f) => f.id).filter((id) => id !== keep);
+    await dupesSettle({ groups: [{ keep, remove }] }, button);
+  };
+  row.querySelector(".actions").appendChild(button);
+  return row;
+}
+
+async function dupesSettle(body, button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Removing…";
+  try {
+    const result = await api("/api/duplicates/remove",
+                             { method: "POST", body: JSON.stringify(body) });
+    if (result.skipped && result.skipped.length) {
+      const why = [...new Set(result.skipped.map((s) => s.why))].join("; ");
+      alert(`${result.removed} moved, ${result.skipped.length} left where they are: ${why}.`);
+    }
+  } catch (err) {
+    alert(`Could not remove them: ${err.message}. ` +
+          "(403 means removal over the network is switched off in the settings.)");
+  }
+  button.disabled = false;
+  button.textContent = label;
+  dupesPoll();
+  loadLibrary();
+}
+
+/* --------------------------------------------------------------- upload */
+/* Pictures and folders dropped on the page, or chosen with a button, go to the
+   frame one file per request: PUT /api/upload with the file as the body.  That
+   is what gives each file its own progress and lets the rest carry on when one
+   is refused.  Two at a time -- the frame is also drawing a slideshow.  The
+   frame decides what is a picture, who may, and whether it is there already;
+   the page only keeps out what could never be one, such as .DS_Store, so a
+   dropped folder does not fill the list with refusals. */
+const UPLOAD_PARALLEL = 2;
+const UPLOAD_ROWS_KEPT = 50;
+let uploadInfo = null;
+let uploadInfoAt = 0;
+let uploadQueue = [];
+let uploadRunning = 0;
+let uploadActive = new Set();
+const uploadTotals = { saved: 0, duplicate: 0, refused: 0, skipped: 0, all: 0 };
+
+async function loadUploadInfo() {
+  try { uploadInfo = await api("/api/upload"); } catch { uploadInfo = null; }
+  uploadInfoAt = Date.now();
+  drawUploadBox();
+}
+const uploadOn = () => !!(uploadInfo && uploadInfo.enabled && !uploadInfo.error);
+const extOf = (name) => { const i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); };
+const fmtMB = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB`
+                                  : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+function drawUploadBox() {
+  const off = $("#upload-off");
+  const zone = $("#dropzone");
+  if (!uploadInfo) { off.hidden = true; zone.hidden = true; return; }
+  if (uploadInfo.enabled && uploadInfo.error) {
+    off.textContent = `Adding pictures from this page cannot be used: ${uploadInfo.error}`;
+    off.hidden = false; zone.hidden = true; return;
+  }
+  if (!uploadInfo.enabled) {
+    off.innerHTML = "Adding pictures from this page is switched off. " +
+      `<button class="linkish" id="upload-settings" type="button">Switch it on in Settings</button>`;
+    $("#upload-settings").onclick = () => {
+      document.querySelector('.tab[data-view="settings"]').click();
+      const q = $("#q");
+      q.value = "upload";
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    off.hidden = false; zone.hidden = true; return;
+  }
+  off.hidden = true; zone.hidden = false;
+  $("#dz-note").textContent =
+    `They go to ${uploadInfo.folder || "the picture folder"} on the frame, up to ` +
+    `${uploadInfo.max_file_mb} MB a file. Whatever the frame has already is left out.`;
+  $("#file-input").accept = "image/*," + (uploadInfo.videos ? "video/*," : "") + ".heic,.heif,.avif";
+}
+
+/* What was dropped, as {file, folder}.  The entries must be taken from the
+   event before anything is awaited: the browser empties it afterwards. */
+async function readEntry(entry, path, out) {
+  if (entry.isFile) {
+    const file = await new Promise((ok, no) => entry.file(ok, no)).catch(() => null);
+    if (file) out.push({ file, folder: path });
+  } else if (entry.isDirectory) {
+    const here = path ? `${path}/${entry.name}` : entry.name;
+    const reader = entry.createReader();
+    for (;;) {                       // readEntries hands out at most 100 at a time
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no)).catch(() => []);
+      if (!batch.length) break;
+      for (const child of batch) await readEntry(child, here, out);
+    }
   }
 }
+async function collectDrop(dt) {
+  const out = [];
+  const entries = [];
+  for (const item of dt.items || []) {
+    const entry = item.kind === "file" && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+    if (entry) entries.push(entry);
+  }
+  if (entries.length) { for (const entry of entries) await readEntry(entry, "", out); }
+  else for (const file of dt.files) out.push({ file, folder: "" });
+  return out;
+}
+
+function addUploads(found) {
+  if (!uploadOn() || !found.length) return;
+  const wanted = new Set(uploadInfo.extensions);
+  const limit = uploadInfo.max_file_mb * 1048576;
+  for (const { file, folder } of found) {
+    if (!wanted.has(extOf(file.name))) { uploadTotals.skipped++; continue; }
+    uploadTotals.all++;
+    const item = { file, folder, row: null, bar: null };
+    if (file.size === 0) { refuseUpload(item, "The file is empty."); continue; }
+    if (file.size > limit) {
+      refuseUpload(item, `${fmtMB(file.size)} is more than the ${uploadInfo.max_file_mb} MB the frame takes.`);
+      continue;
+    }
+    uploadQueue.push(item);
+  }
+  $("#uplist").hidden = false;
+  drawUploadSummary();
+  pumpUploads();
+}
+
+function uploadRow(item) {
+  if (item.row) return item.row;
+  const list = $("#upitems");
+  if (list.children.length >= UPLOAD_ROWS_KEPT && !item.active) return null;
+  const li = document.createElement("li");
+  const name = item.folder ? `${item.folder}/${item.file.name}` : item.file.name;
+  li.innerHTML = `<span class="up-name"></span><span class="up-size"></span>` +
+    `<span class="up-state"></span><span class="up-bar"><i></i></span>`;
+  li.querySelector(".up-name").textContent = name;
+  li.querySelector(".up-name").title = name;
+  li.querySelector(".up-size").textContent = fmtMB(item.file.size);
+  list.appendChild(li);
+  item.row = li;
+  item.bar = li.querySelector(".up-bar i");
+  return li;
+}
+function upState(item, text, cls) {
+  const li = uploadRow(item);
+  if (!li) return;
+  li.className = cls || "";
+  li.querySelector(".up-state").textContent = text;
+}
+function refuseUpload(item, message) {
+  uploadTotals.refused++;
+  upState(item, message, "is-refused");
+  drawUploadSummary();
+}
+function drawUploadSummary() {
+  const t = uploadTotals;
+  const finished = t.saved + t.duplicate + t.refused;
+  const busy = uploadRunning > 0 || uploadQueue.length > 0;
+  const bits = [];
+  if (busy) {
+    bits.push(`Sending ${Math.min(finished + 1, t.all)} of ${t.all}`);
+  }
+  const parts = [];
+  if (t.saved) parts.push(`${t.saved} new`);
+  if (t.duplicate) parts.push(`${t.duplicate} already on the frame`);
+  if (t.refused) parts.push(`${t.refused} not used`);
+  if (t.skipped) parts.push(`${t.skipped} other file${t.skipped === 1 ? "" : "s"} left out`);
+  if (parts.length) bits.push(parts.join(", "));
+  $("#upsummary").textContent = bits.join(" · ") || "Nothing to send";
+  $("#upstop").hidden = !busy;
+  $("#upclear").hidden = busy;
+}
+
+function sendUpload(item) {
+  return new Promise((done) => {
+    const xhr = new XMLHttpRequest();
+    uploadActive.add(xhr);
+    item.active = true;
+    const q = new URLSearchParams({ name: item.file.name, folder: item.folder });
+    upState(item, "0%", "is-sending");
+    xhr.open("PUT", `/api/upload?${q}`);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable || !item.bar) return;
+      const pct = Math.round((100 * e.loaded) / e.total);
+      item.bar.style.width = `${pct}%`;
+      item.row.querySelector(".up-state").textContent = `${pct}%`;
+    };
+    const finish = () => { uploadActive.delete(xhr); item.active = false; done(); };
+    xhr.onload = () => {
+      let reply = {};
+      try { reply = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status === 200 && reply.status === "saved") {
+        uploadTotals.saved++;
+        upState(item, "On the frame", "is-done");
+        setTimeout(() => item.row && item.row.remove(), 1500);
+      } else if (xhr.status === 200 && reply.status === "duplicate") {
+        uploadTotals.duplicate++;
+        upState(item, "Already on the frame", "is-done");
+        setTimeout(() => item.row && item.row.remove(), 1500);
+      } else {
+        const why = typeof reply.detail === "string" ? reply.detail
+          : `The frame answered ${xhr.status}.`;
+        if (xhr.status === 403 && /switched off/.test(why)) {
+          uploadQueue.forEach((rest) => { uploadTotals.refused++; upState(rest, "Uploads are switched off.", "is-refused"); });
+          uploadQueue = [];
+          loadUploadInfo();
+        }
+        refuseUpload(item, why);
+      }
+      finish();
+    };
+    xhr.onerror = () => { refuseUpload(item, "The connection to the frame was lost."); finish(); };
+    xhr.onabort = () => { refuseUpload(item, "Stopped."); finish(); };
+    xhr.send(item.file);
+  });
+}
+
+function pumpUploads() {
+  while (uploadRunning < UPLOAD_PARALLEL && uploadQueue.length) {
+    const item = uploadQueue.shift();
+    uploadRunning++;
+    sendUpload(item).then(() => {
+      uploadRunning--;
+      drawUploadSummary();
+      pumpUploads();
+    });
+  }
+  drawUploadSummary();
+  if (!uploadRunning && !uploadQueue.length && uploadTotals.saved) {
+    // The scanner needs a moment to find them.
+    setTimeout(() => { loadLibrary(); refreshFolderLists(); }, 4000);
+  }
+}
+
+$("#upstop").onclick = () => {
+  for (const item of uploadQueue) refuseUpload(item, "Stopped.");
+  uploadQueue = [];
+  uploadActive.forEach((xhr) => xhr.abort());
+};
+$("#upclear").onclick = () => {
+  $("#upitems").innerHTML = "";
+  $("#uplist").hidden = true;
+  Object.assign(uploadTotals, { saved: 0, duplicate: 0, refused: 0, skipped: 0, all: 0 });
+};
+$("#pick-files").onclick = () => $("#file-input").click();
+$("#pick-folder").onclick = () => $("#folder-input").click();
+$("#file-input").onchange = (e) => {
+  addUploads([...e.target.files].map((file) => ({ file, folder: "" })));
+  e.target.value = "";
+};
+$("#folder-input").onchange = (e) => {
+  addUploads([...e.target.files].map((file) => {
+    const parts = (file.webkitRelativePath || "").split("/");
+    return { file, folder: parts.slice(0, -1).join("/") };
+  }));
+  e.target.value = "";
+};
+
+/* Dropping anywhere on the page.  A browser that is handed a picture it was
+   not asked to open navigates to it and the page is gone, so every drop of
+   files is taken here, whether uploads are on or not. */
+let dragDepth = 0;
+const dragHasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+function showVeil() {
+  if (!uploadInfo || Date.now() - uploadInfoAt > 15000) loadUploadInfo();
+  $("#veil-text").textContent = uploadOn() ? "Drop to put these on the frame"
+    : "Adding pictures from this page is switched off";
+  $("#veil-note").textContent = uploadOn()
+    ? `They go to ${uploadInfo.folder || "the picture folder"}; a folder keeps its name.`
+    : "Switch it on under Settings, Upload from the browser.";
+  $("#drop-veil").hidden = false;
+}
+window.addEventListener("dragenter", (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  showVeil();
+});
+window.addEventListener("dragover", (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = uploadOn() ? "copy" : "none";
+});
+window.addEventListener("dragleave", (e) => {
+  if (!dragHasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("#drop-veil").hidden = true;
+});
+window.addEventListener("drop", async (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $("#drop-veil").hidden = true;
+  if (!uploadOn()) return;
+  document.querySelector('.tab[data-view="library"]').click();
+  addUploads(await collectDrop(e.dataTransfer));
+});
+window.addEventListener("beforeunload", (e) => {
+  if (uploadRunning || uploadQueue.length) { e.preventDefault(); e.returnValue = ""; }
+});
+loadUploadInfo();
 
 /* -------------------------------------------------------------- removed */
 /* Removing moves a picture aside and writes a line about it; this page reads
@@ -698,6 +1152,10 @@ function removalRow(r) {
       `<div class="line">Removed ${escapeHtml(when)}${escapeHtml(by)}</div>` +
       (r.reason
         ? `<div class="line">Could not be read: ${escapeHtml(r.reason)}</div>`
+        : "") +
+      (r.duplicate_of
+        ? `<div class="line" title="${escapeHtml(r.duplicate_of)}">Same file as ${
+            escapeHtml(r.duplicate_of)}, which stays</div>`
         : "") +
       `<div class="line from" title="${escapeHtml(r.original_path)}">${
         escapeHtml(r.original_path)}</div>` +
@@ -842,7 +1300,7 @@ async function emptyTrash() {
 function sourceName(source) {
   return { http: "web page", mqtt: "Home Assistant", keyboard: "keyboard",
            gpio: "button", touch: "screen", internal: "frame",
-           scan: "picframe3 scan" }[source] || source;
+           scan: "picframe3 scan", duplicates: "duplicate check" }[source] || source;
 }
 
 /* "Yesterday at 14:03" beats an ISO timestamp for the question actually being
@@ -914,6 +1372,7 @@ const ICONS = {
   health: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>',
   net: '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>',
   updates: '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 20h16"/>',
+  upload: '<path d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/>',
   mcp: '<rect x="5" y="8" width="14" height="11"/><path d="M12 8V4M9 13h.01M15 13h.01M9 16h6"/>',
 };
 const SEC_ICON = { display: "screen", slideshow: "pacing", viewer: "framing", library: "library",
@@ -2588,9 +3047,33 @@ document.querySelectorAll("[data-theme-pick]").forEach((b) => {
 markThemePills();
 
 $("#save").onclick = async () => {
-  await api("/api/config?persist=true", { method: "PATCH", body: "{}" });
-  take(); refreshChrome();
-  $("#saved").textContent = "Saved to the config file.";
+  const btn = $("#save"), label = btn.textContent;
+  if (btn.disabled) return;
+  /* Show that something is happening: a spinner and "Saving…" for at least
+     a moment (the write itself can be over in a few milliseconds, which
+     reads as nothing having happened), then a tick. */
+  btn.disabled = true;
+  btn.classList.add("is-busy");
+  btn.textContent = "Saving…";
+  $("#saved").textContent = "";
+  const started = Date.now();
+  try {
+    await api("/api/config?persist=true", { method: "PATCH", body: "{}" });
+    const wait = 600 - (Date.now() - started);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    take(); refreshChrome();
+    $("#saved").textContent = "Saved to the config file.";
+    btn.classList.remove("is-busy");
+    btn.classList.add("is-done");
+    btn.textContent = "Saved";
+    await new Promise((r) => setTimeout(r, 1400));
+  } catch (err) {
+    $("#saved").textContent = `Could not save: ${err.message}`;
+  } finally {
+    btn.classList.remove("is-busy", "is-done");
+    btn.textContent = label;
+    btn.disabled = false;
+  }
 };
 $("#reload").onclick = async () => {
   await send("reload");

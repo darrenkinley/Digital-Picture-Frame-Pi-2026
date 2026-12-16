@@ -37,6 +37,10 @@ SECTION_PROSE = {
     "mail": "Photographs by mail \u2014 pictures that family and friends send to a "
             "mailbox end up on the frame. Only mail from the senders listed here is "
             "taken, and only its pictures and videos.",
+    "upload": "Pictures from this page \u2014 drop photographs or whole folders onto "
+              "the Library tab in a browser and they end up on the frame. You "
+              "find them again in the Library, under the folder named below "
+              "(Upload), and can filter by it there. Off until you switch it on.",
     "geo": "Turning GPS coordinates into place names for captions.",
     "mqtt": "The broker, and the Home Assistant device it announces.",
     "http": "The web interface and REST API.",
@@ -67,6 +71,7 @@ SECTION_LABELS = {
     "library": "Library",
     "sync": "Syncthing",
     "mail": "Photographs by mail",
+    "upload": "Upload from the browser",
     "geo": "Place names",
     "mqtt": "MQTT and Home Assistant",
     "http": "Web interface",
@@ -158,7 +163,7 @@ NOTES = {
     "viewer.clock_extra_file": "If this file exists its contents are written under the time, much smaller — a weather line, a countdown, anything that writes to it.",
     "viewer.overlay_image": "If this PNG exists it is drawn over the picture, under the caption. A hook for anything.",
     "viewer.no_files_img": "Shown when there is nothing to show. Empty is the picture that ships with the frame; a path is your own; `none` draws a plain screen naming the folders it looked in.",
-    "library.picture_folders": "One per line. `~` is your home directory.",
+    "library.picture_folders": "`~` is your home directory.",
     "library.usb_stick": "Plug in a USB stick (exFAT or FAT32) and the frame shows only the pictures on it, within a few seconds of the stick being read. Pull it out and the slideshow goes back to the folders above. The stick appears as `/media/usb`; a stick with no pictures on it changes nothing. If you added a line for `/media/usb` to /etc/fstab by hand, take it out: the frame now mounts the stick itself.",
     "library.database": "The index. Moving it starts an empty library.",
     "library.follow_links": "Follow symbolic links while scanning.",
@@ -189,7 +194,10 @@ NOTES = {
     "mail.mailbox": "The folder in the mailbox to look in. `INBOX` unless a filter at the provider sorts the pictures somewhere else.",
     "mail.senders": "Who may send pictures: `anna@example.com` for one address, `@example.com` for everybody at that domain, `*` for anybody. Empty takes nothing. A sender address is easy to forge, so mail that the provider itself marked as forged (DMARC) is left alone too, and the frame\u2019s own address is best kept within the family.",
     "mail.check_minutes": "How often the frame looks. Mail from a whole backlog is fetched in steps of 25, a little after one another.",
-    "mail.save_to": "The folder for the pictures, inside your first picture folder. Each file is named after the day the mail was sent, followed by its own name. Empty puts them straight into the picture folder.",
+    "mail.save_to": "The folder for the pictures, inside your first picture folder. Each file is named after the day the mail was sent, followed by its own name. In the Library, pick this folder in the folder list to see just these pictures. Empty puts them straight into the picture folder.",
+    "upload.enabled": "Let a browser put pictures and videos on the frame from the web page. Whoever can open this page can then add pictures, so with no password on the web interface (`http.auth_user`) that is anybody on your network. Pictures that are on the frame already are not saved a second time.",
+    "upload.save_to": "The folder for the uploaded pictures, inside your first picture folder. A folder that is dropped on the page keeps its name as a subfolder here, up to four levels deep, and a name that is taken gets a number. Empty puts them straight into the picture folder.",
+    "upload.max_file_mb": "The largest single file the frame takes, in megabytes. A video from a phone is often a few hundred. The frame also refuses a file when the disk would be left with less than a quarter of a gigabyte.",
     "mail.after_fetch": "**Keep** leaves every mail in the mailbox and remembers which ones it has already looked at. **Delete** deletes a mail once all its pictures are on the frame, which keeps a small mailbox from filling up. Mail from anybody else is never touched.",
     "geo.enabled": "Reverse-geocode GPS coordinates into place names.",
     "geo.contact": "**Required when enabled.** Nominatim's usage policy needs a way to reach you.",
@@ -354,6 +362,9 @@ LABELS = {
     "mail.check_minutes": "Look every (minutes)",
     "mail.save_to": "Save the pictures in",
     "mail.after_fetch": "Afterwards",
+    "upload.enabled": "Allow uploads from the web page",
+    "upload.save_to": "Save the pictures in",
+    "upload.max_file_mb": "Largest file (MB)",
     "detail": "How much of the address",
     "suppress": "Never show these names",
     "dim_schedule": "Dimming schedule",
@@ -540,7 +551,7 @@ def redact(data: dict) -> dict:
 #: the config file and takes effect when the frame restarts, and the page says
 #: so rather than leaving the owner to wonder why nothing happened.
 LIVE_SECTIONS = {"viewer", "slideshow", "geo", "power", "motion", "health", "network",
-                 "sync", "mail", "updates", "mcp"}
+                 "sync", "mail", "upload", "updates", "mcp"}
 LIVE_KEYS = {
     "display.brightness", "display.background",
     "library.subfolder", "library.folder_aliases", "logging.level",
@@ -597,6 +608,7 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "sync.versioning_days": (0, 3650),
     "mail.port": (1, 65535),
     "mail.check_minutes": (1.0, 1440.0),
+    "upload.max_file_mb": (1, 10000),
     "mqtt.port": (1, 65535),
     "mqtt.publish_interval": (1.0, None),
     "mqtt.image_width": (64, 4096),
@@ -675,7 +687,7 @@ ADVANCED = {
     "viewer.max_decode_megapixels", "viewer.shrink_oversized",
     "library.database", "library.deleted_folder", "library.follow_links",
     "sync.folder_id", "sync.folder_label", "sync.gui_port",
-    "mail.port", "mail.security", "mail.mailbox",
+    "mail.port", "mail.security", "mail.mailbox", "upload.max_file_mb",
     "library.prune_max_fraction",
     "geo.cache",
     "mqtt.discovery_prefix", "mqtt.topic_prefix", "mqtt.tls_ca",
@@ -988,6 +1000,18 @@ def _state_mail(c) -> str:
     return "On \u00b7 " + " \u00b7 ".join(bits)
 
 
+def _state_upload(c) -> str:
+    """Whether uploads are on, where they go and how big a file may be."""
+    u = c.upload
+    if not u.enabled:
+        return "Off \u2014 pictures cannot be put on the frame from the web page"
+    bits = [f"into {u.save_to.strip('/') or 'the picture folder'}",
+            f"up to {_n(u.max_file_mb)} MB a file"]
+    if not (c.http.auth_user or ""):
+        bits.append("no password on the web interface")
+    return "On \u00b7 " + " \u00b7 ".join(bits)
+
+
 def _state_video(c) -> str:
     s = c.slideshow
     if not c.library.include_videos:
@@ -1130,6 +1154,9 @@ JOBS = [
      "section": "mail", "state": _state_mail,
      "fields": ["mail.enabled", "mail.host", "mail.username", "mail.password",
                 "mail.senders", "mail.after_fetch"]},
+    {"name": "upload", "kicker": "Upload", "title": "Pictures put on the frame from this page",
+     "section": "upload", "state": _state_upload,
+     "fields": ["upload.enabled", "upload.save_to", "upload.max_file_mb"]},
     {"name": "video", "kicker": "Video", "title": "How a video clip plays",
      "section": "slideshow", "state": _state_video,
      "fields": ["slideshow.video_max_seconds", "slideshow.video_loop",

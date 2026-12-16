@@ -32,7 +32,7 @@
 <header class="bar">
   <div class="brand">
     <span class="dot" id="live"></span>
-    <strong>Picture&nbsp;Frame</strong>
+    <strong id="brand-name">Picture&nbsp;Frame</strong>
     <span class="muted" id="display-info"></span>
     <a class="muted" id="other-screen" hidden></a>
   </div>
@@ -100,6 +100,37 @@
   <!-- ------------------------------------------------------ Library -->
   <section id="view-library" class="view">
     <div class="page-head"><div><span class="kicker">Library</span><h1>All your pictures</h1></div></div>
+    <!-- Pictures and whole folders, dropped anywhere on the page or chosen with
+         a button.  Each file is a request of its own (PUT /api/upload), so the
+         list below can show how far each one is and carry on after a refusal.
+         Nothing is drawn until the frame says uploads are switched on. -->
+    <section class="upload" id="upload" aria-label="Add pictures to the frame">
+      <p class="muted upload-off" id="upload-off" hidden></p>
+      <div class="dropzone" id="dropzone" hidden>
+        <div class="dz-text">
+          <strong>Drop pictures or whole folders here</strong>
+          <span class="muted" id="dz-note"></span>
+        </div>
+        <div class="dz-actions">
+          <button class="btn btn-primary" id="pick-files" type="button">Choose pictures</button>
+          <button class="btn" id="pick-folder" type="button">Choose a folder</button>
+        </div>
+        <input id="file-input" type="file" multiple hidden>
+        <input id="folder-input" type="file" webkitdirectory hidden>
+      </div>
+      <div class="uplist" id="uplist" hidden>
+        <div class="uphead">
+          <span id="upsummary" role="status"></span>
+          <button class="btn" id="upstop" type="button">Stop</button>
+          <button class="btn" id="upclear" type="button">Clear</button>
+        </div>
+        <ul id="upitems"></ul>
+      </div>
+    </section>
+    <div class="drop-veil" id="drop-veil" hidden aria-hidden="true">
+      <div><strong id="veil-text"></strong><p class="muted" id="veil-note"></p></div>
+    </div>
+
     <!-- The filter is the frame, not the browser: everything here changes
          what goes on the wall, which is why it sits above the grid and says
          so in its heading. -->
@@ -160,7 +191,28 @@
       <label class="inline"><input id="only-selected" type="checkbox">
         Only the ones the frame is showing</label>
       <button id="rescan" class="btn">Rescan</button>
+      <button id="dupes-open" class="btn" type="button"
+              title="Look for pictures that exist more than once">Find duplicates</button>
     </div>
+    <!-- Identical files only: the same bytes, whatever they are called and
+         wherever they are. The copy you keep stays where it is; the others go
+         to the Removed tab like any removed picture. -->
+    <section id="dupes" class="dupes" hidden>
+      <div class="dupes-head">
+        <div>
+          <strong>Duplicates</strong>
+          <p class="muted">Files that are exactly the same. Choose the copy to
+            keep; the others move to the Removed tab, where you can put them
+            back or delete them for good.</p>
+        </div>
+        <div class="dupes-actions">
+          <button id="dupes-all" class="btn btn-danger" type="button" hidden></button>
+          <button id="dupes-close" class="btn" type="button">Close</button>
+        </div>
+      </div>
+      <p id="dupes-status" class="muted" role="status"></p>
+      <div id="dupes-list" class="dupes-list"></div>
+    </section>
     <p id="library-count" class="muted library-count"></p>
     <div id="grid" class="grid"></div>
     <p id="grid-empty" class="empty" hidden>Nothing matches.</p>
