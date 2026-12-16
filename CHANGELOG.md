@@ -2,6 +2,14 @@
 
 Generated from the commit messages by `tools/gen_changelog.py`. Do not edit by hand.
 
+## 3.33.0 (2026-12-15)
+
+- The settings page now looks and works like the approved mockup
+
+## 3.32.0 (2026-12-15)
+
+- A sidebar on the settings page
+
 ## 3.31.0 (2026-12-15)
 
 - A softer web interface, light and dark, with plain editors for schedules
