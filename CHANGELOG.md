@@ -2,6 +2,26 @@
 
 Generated from the commit messages by `tools/gen_changelog.py`. Do not edit by hand.
 
+## 3.34.4 (2026-12-15)
+
+- Phones: all four tabs fit on one line, the save bar takes one row
+
+## 3.34.3 (2026-12-15)
+
+- Updates page: the update setting and the update note come before the release history
+
+## 3.34.2 (2026-12-15)
+
+- The settings preview shows the picture that is on the wall right now
+
+## 3.34.1 (2026-12-15)
+
+- Removed list: the picture no longer overlaps the text
+
+## 3.34.0 (2026-12-15)
+
+- Now playing, Library and Removed in the same soft look as the settings
+
 ## 3.33.0 (2026-12-15)
 
 - The settings page now looks and works like the approved mockup
