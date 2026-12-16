@@ -37,6 +37,10 @@ SECTION_PROSE = {
     "mail": "Photographs by mail \u2014 pictures that family and friends send to a "
             "mailbox end up on the frame. Only mail from the senders listed here is "
             "taken, and only its pictures and videos.",
+    "upload": "Pictures from this page \u2014 drop photographs or whole folders onto "
+              "the Library tab in a browser and they end up on the frame. You "
+              "find them again in the Library, under the folder named below "
+              "(Upload), and can filter by it there. Off until you switch it on.",
     "geo": "Turning GPS coordinates into place names for captions.",
     "mqtt": "The broker, and the Home Assistant device it announces.",
     "http": "The web interface and REST API.",
@@ -67,6 +71,7 @@ SECTION_LABELS = {
     "library": "Library",
     "sync": "Syncthing",
     "mail": "Photographs by mail",
+    "upload": "Upload from the browser",
     "geo": "Place names",
     "mqtt": "MQTT and Home Assistant",
     "http": "Web interface",
@@ -158,7 +163,7 @@ NOTES = {
     "viewer.clock_extra_file": "If this file exists its contents are written under the time, much smaller — a weather line, a countdown, anything that writes to it.",
     "viewer.overlay_image": "If this PNG exists it is drawn over the picture, under the caption. A hook for anything.",
     "viewer.no_files_img": "Shown when there is nothing to show. Empty is the picture that ships with the frame; a path is your own; `none` draws a plain screen naming the folders it looked in.",
-    "library.picture_folders": "One per line. `~` is your home directory.",
+    "library.picture_folders": "`~` is your home directory.",
     "library.usb_stick": "Plug in a USB stick (exFAT or FAT32) and the frame shows only the pictures on it, within a few seconds of the stick being read. Pull it out and the slideshow goes back to the folders above. The stick appears as `/media/usb`; a stick with no pictures on it changes nothing. If you added a line for `/media/usb` to /etc/fstab by hand, take it out: the frame now mounts the stick itself.",
     "library.database": "The index. Moving it starts an empty library.",
     "library.follow_links": "Follow symbolic links while scanning.",
@@ -170,7 +175,7 @@ NOTES = {
     "library.scan_on_start": "Index at startup. Off is faster to start but new files wait for the watch.",
     "library.deleted_folder": "Where “Remove” moves a picture. Every removal is written to removals.jsonl in this folder — when it went, where it came from, and what it was. A removed picture also stays out of the slideshow if the file turns up again, under any name, from a sync or a backup; the Removed tab says when that has happened and is where you let it back in. That tab reads the journal, can put a picture back, and can empty the trash: that deletes the files and keeps the lines about them.",
     "library.folder_aliases": "Short names for folders with long ones, offered in a menu above “Show only this subfolder”. Each is a name and a folder, written from the picture folder down (`2024/20241102 - Maui`) or in full.",
-    "library.subfolder": "Show only pictures whose path contains this. Pick one of your folders, or type any part of a path. Empty shows everything.",
+    "library.subfolder": "Show only the pictures in this folder and the folders inside it. Pick one of your folders, or type part of a name to catch every folder that contains it. Empty shows everything.",
     "library.prune_max_fraction": "How much of the index one scan may drop, as a fraction. A picture folder on a stick or a share is briefly absent now and then, and every file under it then looks deleted — this is what stops that from throwing away the play history and the place names. 0 removes the safeguard.",
     "sync.enabled": "Run Syncthing on this frame. Switching it on installs it if it is missing and starts it with the Pi; switching it off stops it and leaves the folder, the pairings and the photographs exactly where they are.",
     "sync.folder_path": "The folder Syncthing keeps in step. Empty means your first picture folder, which is almost always the right answer.",
@@ -189,7 +194,10 @@ NOTES = {
     "mail.mailbox": "The folder in the mailbox to look in. `INBOX` unless a filter at the provider sorts the pictures somewhere else.",
     "mail.senders": "Who may send pictures: `anna@example.com` for one address, `@example.com` for everybody at that domain, `*` for anybody. Empty takes nothing. A sender address is easy to forge, so mail that the provider itself marked as forged (DMARC) is left alone too, and the frame\u2019s own address is best kept within the family.",
     "mail.check_minutes": "How often the frame looks. Mail from a whole backlog is fetched in steps of 25, a little after one another.",
-    "mail.save_to": "The folder for the pictures, inside your first picture folder. Each file is named after the day the mail was sent, followed by its own name. Empty puts them straight into the picture folder.",
+    "mail.save_to": "The folder for the pictures, inside your first picture folder. Each file is named after the day the mail was sent, followed by its own name. In the Library, pick this folder in the folder list to see just these pictures. Empty puts them straight into the picture folder.",
+    "upload.enabled": "Let a browser put pictures and videos on the frame from the web page. Whoever can open this page can then add pictures, so with no password on the web interface (`http.auth_user`) that is anybody on your network. Pictures that are on the frame already are not saved a second time.",
+    "upload.save_to": "The folder for the uploaded pictures, inside your first picture folder. A folder that is dropped on the page keeps its name as a subfolder here, up to four levels deep, and a name that is taken gets a number. Empty puts them straight into the picture folder.",
+    "upload.max_file_mb": "The largest single file the frame takes, in megabytes. A video from a phone is often a few hundred. The frame also refuses a file when the disk would be left with less than a quarter of a gigabyte.",
     "mail.after_fetch": "**Keep** leaves every mail in the mailbox and remembers which ones it has already looked at. **Delete** deletes a mail once all its pictures are on the frame, which keeps a small mailbox from filling up. Mail from anybody else is never touched.",
     "geo.enabled": "Reverse-geocode GPS coordinates into place names.",
     "geo.contact": "**Required when enabled.** Nominatim's usage policy needs a way to reach you.",
@@ -241,7 +249,7 @@ NOTES = {
     "motion.active_high": "On for a PIR such as the HC-SR501 and for the OUT pin of an mmWave module such as the LD2410: both are high while they see somebody. A PIR notices movement, so somebody standing still in front of the frame can look like an empty room; an mmWave module notices presence and does not have that problem.",
     "motion.idle_minutes": "Nobody seen for this long and the screen goes off. 0 means the sensor only ever turns the screen on. Once woken, the screen stays on at least two minutes, whatever this says.",
     "motion.manual_minutes": "After somebody switches the screen on or off by hand \u2014 this page, Home Assistant, a key or a button \u2014 the sensor leaves it alone this long, so \u201coff, we are watching a film\u201d holds. The next start or end of a sleep period clears it.",
-    "network.enabled": "Check every so often that the frame can still reach the house, and say so in Home Assistant.",
+    "network.enabled": "Check every so often that the frame can still reach the house, and say so in Home Assistant. Switch it off if the frame has no router by design, such as a hotspot or a direct cable to one computer.",
     "network.target": "Empty means your router, found automatically. Never put an address on the internet here — the frame would mend a link that is not broken.",
     "network.interface": "Empty means whichever interface the frame actually uses.",
     "network.failures": "Three checks a minute apart is several minutes of real silence, not one lost packet.",
@@ -251,6 +259,8 @@ NOTES = {
     "network.timeout": "How long to wait for a reply before that run counts as lost.",
     "network.settle": "After mending, wait this long before checking again \u2014 a link that has just come back needs a moment to finish coming back.",
     "network.cooldown": "The safety catch: however bad it looks, never mend more than once in this window.",
+    "network.reboot_if_seen_minutes": "Last resort, and the one that matters: when the frame can still see its own Wi-Fi but has not been able to join it for this many minutes, restart the Pi. The router is up, so the fault is in the frame \u2014 typically a Wi-Fi driver left hanging after the router changed channel to avoid radar. Reconnecting cannot fix that; only a restart does. A router that is switched off, at night or in a power cut, is never answered with a restart, because the frame cannot see its network then. 0 turns this off.",
+    "network.reboot_after_hours": "The backstop: restart the Pi once the network has been gone this many hours, whatever the cause, for a radio too broken even to look for networks. Twelve outlasts a Wi-Fi switched off every night. It counts from the start of the outage. 0 turns it off. Neither restart happens until the network has been up once since the frame started, nor in the first hour after a boot.",
     "health.enabled": "Measure the Pi’s temperature, load, memory and free space, and report them to Home Assistant and this page.",
     "health.interval": "Seconds between readings. Taken on a background thread, so it never interrupts a transition.",
     "health.disk_path": "Which disk the free-space reading is about. Empty means your first picture folder — the one that actually fills up.",
@@ -261,7 +271,28 @@ NOTES = {
 }
 
 #: Labels where turning the field name into words is not good enough.
+# What the settings page says where the config file's own wording would be
+# jargon.  NOTES above is what docs/CONFIG.md prints, for someone reading the
+# file; these are the same settings explained for someone using the page, with
+# no braces, key names or YAML in them.
+UI_NOTES = {
+    "power.enabled": "Switch the sleep schedule on or off. Off keeps the screen on all day.",
+    "power.schedule": "When the screen turns itself off. A time may run past midnight, "
+                      "for example from 22:30 until 07:00.",
+    "power.dim_schedule": "When the screen gets dimmer instead of going off, and how "
+                          "bright it stays.",
+    "input.gpio_buttons": "Which pin on the Raspberry Pi each push button is wired to.",
+    "input.keymap": "Which key on a connected keyboard does what. A key set to "
+                    "\u201cPause or resume\u201d works as a switch: one press pauses, "
+                    "the next carries on.",
+}
+
 LABELS = {
+    "power.enabled": "Use a sleep schedule",
+    "power.schedule": "Screen off",
+    "power.dim_schedule": "Dimming",
+    "input.gpio_buttons": "Push buttons",
+    "input.keymap": "Keyboard keys",
     "fps_limit": "Frame rate limit",
     "kenburns": "Ken Burns pan and zoom",
     "kenburns_style": "Ken Burns movement",
@@ -331,6 +362,9 @@ LABELS = {
     "mail.check_minutes": "Look every (minutes)",
     "mail.save_to": "Save the pictures in",
     "mail.after_fetch": "Afterwards",
+    "upload.enabled": "Allow uploads from the web page",
+    "upload.save_to": "Save the pictures in",
+    "upload.max_file_mb": "Largest file (MB)",
     "detail": "How much of the address",
     "suppress": "Never show these names",
     "dim_schedule": "Dimming schedule",
@@ -349,6 +383,8 @@ LABELS = {
     "network.repair": "Repair the connection",
     "network.cooldown": "Seconds between repairs",
     "network.settle": "Seconds to settle after a repair",
+    "network.reboot_after_hours": "Restart the Pi after this many hours offline",
+    "network.reboot_if_seen_minutes": "Restart the Pi when it sees its Wi-Fi but cannot join, minutes",
     "health.interval": "Seconds between readings",
     "health.disk_path": "Free space reported for",
     "health.enabled": "Report the Pi\u2019s health",
@@ -515,7 +551,7 @@ def redact(data: dict) -> dict:
 #: the config file and takes effect when the frame restarts, and the page says
 #: so rather than leaving the owner to wonder why nothing happened.
 LIVE_SECTIONS = {"viewer", "slideshow", "geo", "power", "motion", "health", "network",
-                 "sync", "mail", "updates", "mcp"}
+                 "sync", "mail", "upload", "updates", "mcp"}
 LIVE_KEYS = {
     "display.brightness", "display.background",
     "library.subfolder", "library.folder_aliases", "logging.level",
@@ -572,6 +608,7 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "sync.versioning_days": (0, 3650),
     "mail.port": (1, 65535),
     "mail.check_minutes": (1.0, 1440.0),
+    "upload.max_file_mb": (1, 10000),
     "mqtt.port": (1, 65535),
     "mqtt.publish_interval": (1.0, None),
     "mqtt.image_width": (64, 4096),
@@ -586,6 +623,8 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "network.timeout": (1.0, None),
     "network.cooldown": (0.0, None),
     "network.settle": (0.0, None),
+    "network.reboot_after_hours": (0.0, None),
+    "network.reboot_if_seen_minutes": (0.0, None),
 }
 
 #: Explicit control choices, where the type alone cannot say.
@@ -648,7 +687,7 @@ ADVANCED = {
     "viewer.max_decode_megapixels", "viewer.shrink_oversized",
     "library.database", "library.deleted_folder", "library.follow_links",
     "sync.folder_id", "sync.folder_label", "sync.gui_port",
-    "mail.port", "mail.security", "mail.mailbox",
+    "mail.port", "mail.security", "mail.mailbox", "upload.max_file_mb",
     "library.prune_max_fraction",
     "geo.cache",
     "mqtt.discovery_prefix", "mqtt.topic_prefix", "mqtt.tls_ca",
@@ -961,6 +1000,18 @@ def _state_mail(c) -> str:
     return "On \u00b7 " + " \u00b7 ".join(bits)
 
 
+def _state_upload(c) -> str:
+    """Whether uploads are on, where they go and how big a file may be."""
+    u = c.upload
+    if not u.enabled:
+        return "Off \u2014 pictures cannot be put on the frame from the web page"
+    bits = [f"into {u.save_to.strip('/') or 'the picture folder'}",
+            f"up to {_n(u.max_file_mb)} MB a file"]
+    if not (c.http.auth_user or ""):
+        bits.append("no password on the web interface")
+    return "On \u00b7 " + " \u00b7 ".join(bits)
+
+
 def _state_video(c) -> str:
     s = c.slideshow
     if not c.library.include_videos:
@@ -1103,6 +1154,9 @@ JOBS = [
      "section": "mail", "state": _state_mail,
      "fields": ["mail.enabled", "mail.host", "mail.username", "mail.password",
                 "mail.senders", "mail.after_fetch"]},
+    {"name": "upload", "kicker": "Upload", "title": "Pictures put on the frame from this page",
+     "section": "upload", "state": _state_upload,
+     "fields": ["upload.enabled", "upload.save_to", "upload.max_file_mb"]},
     {"name": "video", "kicker": "Video", "title": "How a video clip plays",
      "section": "slideshow", "state": _state_video,
      "fields": ["slideshow.video_max_seconds", "slideshow.video_loop",
@@ -1222,7 +1276,7 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 "value": None if dotted in SECRETS else getattr(obj, f.name),
                 "is_set": bool(getattr(obj, f.name)) if dotted in SECRETS else None,
                 "default": None if dotted in SECRETS else default,
-                "note": NOTES.get(dotted, ""),
+                "note": UI_NOTES.get(dotted, NOTES.get(dotted, "")),
                 # A setting can have both: CHOICES is what the frame will
                 # *accept* (so a value typed into the config file or sent over
                 # MQTT is checked), a dynamic option list is how it should be

@@ -10,7 +10,7 @@ const api = async (path, options) => {
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return res.status === 204 ? null : res.json();
 };
-const send = (action, payload = {}) =>
+let send = (action, payload = {}) =>
   api("/api/command", { method: "POST", body: JSON.stringify({ action, ...payload }) });
 
 let state = null;
@@ -24,7 +24,7 @@ document.querySelectorAll(".tab").forEach((tab) => {
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
     tab.classList.add("is-active");
     $(`#view-${tab.dataset.view}`).classList.add("is-active");
-    if (tab.dataset.view === "library") loadLibrary();
+    if (tab.dataset.view === "library") { loadLibrary(); loadUploadInfo(); refreshFolderLists(); }
     if (tab.dataset.view === "removed") loadRemoved();
     if (tab.dataset.view === "settings") loadSettings();
   });
@@ -131,6 +131,12 @@ function render(next) {
   state = next;
   $("#live").classList.toggle("on", !!state.running);
   const d = state.display || {};
+  // The frame's own name, so that several frames (or tabs) can be told apart.
+  const brand = d.hostname || "Picture Frame";
+  if ($("#brand-name").textContent !== brand) {
+    $("#brand-name").textContent = brand;
+    document.title = d.hostname ? `${d.hostname} \u00b7 Picture Frame` : "Picture Frame";
+  }
   $("#display-info").textContent = d.width
     ? `${d.screen ? `Screen ${d.screen} · ` : ""}${d.width}×${d.height} · ${d.refresh_hz}Hz · ${d.backend}`
     : "";
@@ -225,6 +231,7 @@ function render(next) {
   }
 
   drawProgress();
+  if (SCHEMA) preview();
 
   renderRestartNotice();
   followPicture();
@@ -486,6 +493,42 @@ function drawLibraryCount() {
               : "the frame is showing all of them");
 }
 
+/* The folder lists are filled when the Library opens, and a folder that comes
+   into being later -- the first upload, the first picture mailed in -- was not
+   in them until the page was reloaded.  This reads both again and keeps what
+   is chosen. */
+function fillFilterFolders(rows) {
+  const target = $("#f-folder");
+  const chosen = target.value;
+  while (target.options.length > 1) target.remove(1);
+  rows.forEach((row) => {
+    const option = document.createElement("option");
+    option.value = row.name;
+    option.textContent = `${row.name} (${fmt(row.count)})`;
+    target.appendChild(option);
+  });
+  target.value = chosen;
+}
+async function fillGridFolders() {
+  const target = $("#folder");
+  const chosen = target.value;
+  const folders = await api("/api/library/folders");
+  while (target.options.length > 1) target.remove(1);
+  folders.forEach((f) => {
+    const opt = document.createElement("option");
+    opt.value = f.path;
+    opt.textContent = `${f.path.split("/").slice(-2).join("/")} (${f.count})`;
+    target.appendChild(opt);
+  });
+  target.value = chosen;
+}
+async function refreshFolderLists() {
+  try {
+    await fillGridFolders();
+    if (filterKnown) fillFilterFolders((await api("/api/filters")).folders);
+  } catch (err) { /* the lists stay as they were */ }
+}
+
 /* The panel's own contents: the folders, tags and places that exist. */
 async function loadFilterOptions() {
   if (filterKnown) return;
@@ -501,7 +544,7 @@ async function loadFilterOptions() {
     });
   };
   loadDateWindows();
-  fill("#f-folder", body.folders, true);
+  fillFilterFolders(body.folders);
   fill("#f-tag-list", body.tags, false);
   fill("#f-place-list", body.locations, false);
   showFilter(body.filters);
@@ -574,16 +617,428 @@ async function loadLibrary(more) {
   // A search reads one page and no more; everything else pages.
   $("#more").hidden = q !== "" || photos.length < LIBRARY_PAGE;
   drawLibraryCount();
-  if ($("#folder").options.length <= 1) {
-    const folders = await api("/api/library/folders");
-    folders.forEach((f) => {
-      const opt = document.createElement("option");
-      opt.value = f.path;
-      opt.textContent = `${f.path.split("/").slice(-2).join("/")} (${f.count})`;
-      $("#folder").appendChild(opt);
-    });
+  if ($("#folder").options.length <= 1) await fillGridFolders();
+}
+
+/* ------------------------------------------------------------ duplicates */
+/* Identical files, found by the frame in a thread of its own: the page starts
+   the check and asks again each second until it says it is done. Settling a
+   group moves the extra copies to the Removed tab -- nothing is deleted here. */
+let dupesTimer = null;
+
+function dupesClose() {
+  clearTimeout(dupesTimer);
+  dupesTimer = null;
+  $("#dupes").hidden = true;
+}
+$("#dupes-close").onclick = dupesClose;
+
+$("#dupes-open").onclick = async () => {
+  $("#dupes").hidden = false;
+  $("#dupes-list").innerHTML = "";
+  $("#dupes-all").hidden = true;
+  $("#dupes-status").textContent = "Starting…";
+  try {
+    await api("/api/duplicates/scan", { method: "POST" });
+  } catch (err) {
+    $("#dupes-status").textContent = `Could not start the check: ${err.message}`;
+    return;
+  }
+  dupesPoll();
+};
+
+async function dupesPoll() {
+  clearTimeout(dupesTimer);
+  let found;
+  try {
+    found = await api("/api/duplicates");
+  } catch (err) {
+    $("#dupes-status").textContent = `Could not read the result: ${err.message}`;
+    return;
+  }
+  if ($("#dupes").hidden) return;
+  drawDuplicates(found);
+  if (found.state === "running") dupesTimer = setTimeout(dupesPoll, 1000);
+}
+
+function drawDuplicates(found) {
+  const status = $("#dupes-status");
+  const all = $("#dupes-all");
+  const list = $("#dupes-list");
+  all.hidden = true;
+  if (found.state === "running") {
+    status.textContent = found.total
+      ? `Reading ${fmt(found.done)} of ${fmt(found.total)} files that could be copies…`
+      : "Looking…";
+    return;
+  }
+  if (found.state === "failed") {
+    status.textContent = `The check failed: ${found.error || "unknown error"}`;
+    return;
+  }
+  if (found.state !== "done") {
+    status.textContent = "";
+    return;
+  }
+  list.innerHTML = "";
+  if (!found.group_count) {
+    status.textContent = "No duplicates: every file in the library is different.";
+    return;
+  }
+  const n = found.group_count;
+  status.textContent =
+    `${fmt(n)} picture${n === 1 ? " exists" : "s exist"} more than once: ` +
+    `${fmt(found.extra_files)} extra cop${found.extra_files === 1 ? "y" : "ies"}, ` +
+    `${bytes(found.wasted_bytes)} in all.` +
+    (found.groups.length < n ? ` Showing the first ${fmt(found.groups.length)}.` : "") +
+    (found.unreadable ? ` ${fmt(found.unreadable)} could not be read and were skipped.` : "");
+
+  all.hidden = false;
+  all.textContent = `Remove all ${fmt(found.extra_files)} extra cop${
+    found.extra_files === 1 ? "y" : "ies"}`;
+  all.title = "In every group the first copy stays, the way it is chosen below.";
+  all.onclick = async () => {
+    if (!confirm(
+      `Keep one copy of each of the ${fmt(n)} pictures and move the other ` +
+      `${fmt(found.extra_files)} to the Removed tab?\n\n` +
+      "The copy that is selected in each group stays. You can put the others " +
+      "back, or delete them for good, from the Removed tab.")) return;
+    await dupesSettle({ all: true }, all);
+  };
+
+  found.groups.forEach((group, i) => list.appendChild(dupeRow(group, i)));
+}
+
+function dupeRow(group, i) {
+  const row = document.createElement("article");
+  row.className = "dupe";
+  const first = group[0];
+  const copies = group.map((f) =>
+    `<label class="copy" title="${escapeHtml(f.path)}">` +
+      `<input type="radio" name="dupe-${i}" value="${f.id}"${f.keep ? " checked" : ""}>` +
+      `<span class="path">${escapeHtml(f.path)}</span>` +
+      `<span class="when">${escapeHtml(new Date(f.mtime * 1000).toLocaleDateString())}</span>` +
+    `</label>`).join("");
+  row.innerHTML =
+    `<span class="shot"><img loading="lazy" alt="" src="${thumbUrl(first)}"></span>` +
+    `<div class="what">` +
+      `<strong>${escapeHtml(first.basename)}</strong>` +
+      `<div class="line">${group.length} copies, ${bytes(first.size)} each` +
+        `${first.is_video ? " · video" : ""} · keep:</div>` +
+      copies +
+    `</div>` +
+    `<div class="actions"></div>`;
+  row.querySelector("img").onload = (e) => e.target.classList.add("ready");
+  const button = document.createElement("button");
+  button.className = "btn";
+  button.type = "button";
+  button.textContent = "Remove the others";
+  button.title = "Keep the selected copy; move the rest to the Removed tab.";
+  button.onclick = async () => {
+    const keep = Number(row.querySelector("input:checked").value);
+    const remove = group.map((f) => f.id).filter((id) => id !== keep);
+    await dupesSettle({ groups: [{ keep, remove }] }, button);
+  };
+  row.querySelector(".actions").appendChild(button);
+  return row;
+}
+
+async function dupesSettle(body, button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Removing…";
+  try {
+    const result = await api("/api/duplicates/remove",
+                             { method: "POST", body: JSON.stringify(body) });
+    if (result.skipped && result.skipped.length) {
+      const why = [...new Set(result.skipped.map((s) => s.why))].join("; ");
+      alert(`${result.removed} moved, ${result.skipped.length} left where they are: ${why}.`);
+    }
+  } catch (err) {
+    alert(`Could not remove them: ${err.message}. ` +
+          "(403 means removal over the network is switched off in the settings.)");
+  }
+  button.disabled = false;
+  button.textContent = label;
+  dupesPoll();
+  loadLibrary();
+}
+
+/* --------------------------------------------------------------- upload */
+/* Pictures and folders dropped on the page, or chosen with a button, go to the
+   frame one file per request: PUT /api/upload with the file as the body.  That
+   is what gives each file its own progress and lets the rest carry on when one
+   is refused.  Two at a time -- the frame is also drawing a slideshow.  The
+   frame decides what is a picture, who may, and whether it is there already;
+   the page only keeps out what could never be one, such as .DS_Store, so a
+   dropped folder does not fill the list with refusals. */
+const UPLOAD_PARALLEL = 2;
+const UPLOAD_ROWS_KEPT = 50;
+let uploadInfo = null;
+let uploadInfoAt = 0;
+let uploadQueue = [];
+let uploadRunning = 0;
+let uploadActive = new Set();
+const uploadTotals = { saved: 0, duplicate: 0, refused: 0, skipped: 0, all: 0 };
+
+async function loadUploadInfo() {
+  try { uploadInfo = await api("/api/upload"); } catch { uploadInfo = null; }
+  uploadInfoAt = Date.now();
+  drawUploadBox();
+}
+const uploadOn = () => !!(uploadInfo && uploadInfo.enabled && !uploadInfo.error);
+const extOf = (name) => { const i = name.lastIndexOf("."); return i < 0 ? "" : name.slice(i).toLowerCase(); };
+const fmtMB = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB`
+                                  : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+function drawUploadBox() {
+  const off = $("#upload-off");
+  const zone = $("#dropzone");
+  if (!uploadInfo) { off.hidden = true; zone.hidden = true; return; }
+  if (uploadInfo.enabled && uploadInfo.error) {
+    off.textContent = `Adding pictures from this page cannot be used: ${uploadInfo.error}`;
+    off.hidden = false; zone.hidden = true; return;
+  }
+  if (!uploadInfo.enabled) {
+    off.innerHTML = "Adding pictures from this page is switched off. " +
+      `<button class="linkish" id="upload-settings" type="button">Switch it on in Settings</button>`;
+    $("#upload-settings").onclick = () => {
+      document.querySelector('.tab[data-view="settings"]').click();
+      const q = $("#q");
+      q.value = "upload";
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    off.hidden = false; zone.hidden = true; return;
+  }
+  off.hidden = true; zone.hidden = false;
+  $("#dz-note").textContent =
+    `They go to ${uploadInfo.folder || "the picture folder"} on the frame, up to ` +
+    `${uploadInfo.max_file_mb} MB a file. Whatever the frame has already is left out.`;
+  $("#file-input").accept = "image/*," + (uploadInfo.videos ? "video/*," : "") + ".heic,.heif,.avif";
+}
+
+/* What was dropped, as {file, folder}.  The entries must be taken from the
+   event before anything is awaited: the browser empties it afterwards. */
+async function readEntry(entry, path, out) {
+  if (entry.isFile) {
+    const file = await new Promise((ok, no) => entry.file(ok, no)).catch(() => null);
+    if (file) out.push({ file, folder: path });
+  } else if (entry.isDirectory) {
+    const here = path ? `${path}/${entry.name}` : entry.name;
+    const reader = entry.createReader();
+    for (;;) {                       // readEntries hands out at most 100 at a time
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no)).catch(() => []);
+      if (!batch.length) break;
+      for (const child of batch) await readEntry(child, here, out);
+    }
   }
 }
+async function collectDrop(dt) {
+  const out = [];
+  const entries = [];
+  for (const item of dt.items || []) {
+    const entry = item.kind === "file" && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+    if (entry) entries.push(entry);
+  }
+  if (entries.length) { for (const entry of entries) await readEntry(entry, "", out); }
+  else for (const file of dt.files) out.push({ file, folder: "" });
+  return out;
+}
+
+function addUploads(found) {
+  if (!uploadOn() || !found.length) return;
+  const wanted = new Set(uploadInfo.extensions);
+  const limit = uploadInfo.max_file_mb * 1048576;
+  for (const { file, folder } of found) {
+    if (!wanted.has(extOf(file.name))) { uploadTotals.skipped++; continue; }
+    uploadTotals.all++;
+    const item = { file, folder, row: null, bar: null };
+    if (file.size === 0) { refuseUpload(item, "The file is empty."); continue; }
+    if (file.size > limit) {
+      refuseUpload(item, `${fmtMB(file.size)} is more than the ${uploadInfo.max_file_mb} MB the frame takes.`);
+      continue;
+    }
+    uploadQueue.push(item);
+  }
+  $("#uplist").hidden = false;
+  drawUploadSummary();
+  pumpUploads();
+}
+
+function uploadRow(item) {
+  if (item.row) return item.row;
+  const list = $("#upitems");
+  if (list.children.length >= UPLOAD_ROWS_KEPT && !item.active) return null;
+  const li = document.createElement("li");
+  const name = item.folder ? `${item.folder}/${item.file.name}` : item.file.name;
+  li.innerHTML = `<span class="up-name"></span><span class="up-size"></span>` +
+    `<span class="up-state"></span><span class="up-bar"><i></i></span>`;
+  li.querySelector(".up-name").textContent = name;
+  li.querySelector(".up-name").title = name;
+  li.querySelector(".up-size").textContent = fmtMB(item.file.size);
+  list.appendChild(li);
+  item.row = li;
+  item.bar = li.querySelector(".up-bar i");
+  return li;
+}
+function upState(item, text, cls) {
+  const li = uploadRow(item);
+  if (!li) return;
+  li.className = cls || "";
+  li.querySelector(".up-state").textContent = text;
+}
+function refuseUpload(item, message) {
+  uploadTotals.refused++;
+  upState(item, message, "is-refused");
+  drawUploadSummary();
+}
+function drawUploadSummary() {
+  const t = uploadTotals;
+  const finished = t.saved + t.duplicate + t.refused;
+  const busy = uploadRunning > 0 || uploadQueue.length > 0;
+  const bits = [];
+  if (busy) {
+    bits.push(`Sending ${Math.min(finished + 1, t.all)} of ${t.all}`);
+  }
+  const parts = [];
+  if (t.saved) parts.push(`${t.saved} new`);
+  if (t.duplicate) parts.push(`${t.duplicate} already on the frame`);
+  if (t.refused) parts.push(`${t.refused} not used`);
+  if (t.skipped) parts.push(`${t.skipped} other file${t.skipped === 1 ? "" : "s"} left out`);
+  if (parts.length) bits.push(parts.join(", "));
+  $("#upsummary").textContent = bits.join(" · ") || "Nothing to send";
+  $("#upstop").hidden = !busy;
+  $("#upclear").hidden = busy;
+}
+
+function sendUpload(item) {
+  return new Promise((done) => {
+    const xhr = new XMLHttpRequest();
+    uploadActive.add(xhr);
+    item.active = true;
+    const q = new URLSearchParams({ name: item.file.name, folder: item.folder });
+    upState(item, "0%", "is-sending");
+    xhr.open("PUT", `/api/upload?${q}`);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable || !item.bar) return;
+      const pct = Math.round((100 * e.loaded) / e.total);
+      item.bar.style.width = `${pct}%`;
+      item.row.querySelector(".up-state").textContent = `${pct}%`;
+    };
+    const finish = () => { uploadActive.delete(xhr); item.active = false; done(); };
+    xhr.onload = () => {
+      let reply = {};
+      try { reply = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+      if (xhr.status === 200 && reply.status === "saved") {
+        uploadTotals.saved++;
+        upState(item, "On the frame", "is-done");
+        setTimeout(() => item.row && item.row.remove(), 1500);
+      } else if (xhr.status === 200 && reply.status === "duplicate") {
+        uploadTotals.duplicate++;
+        upState(item, "Already on the frame", "is-done");
+        setTimeout(() => item.row && item.row.remove(), 1500);
+      } else {
+        const why = typeof reply.detail === "string" ? reply.detail
+          : `The frame answered ${xhr.status}.`;
+        if (xhr.status === 403 && /switched off/.test(why)) {
+          uploadQueue.forEach((rest) => { uploadTotals.refused++; upState(rest, "Uploads are switched off.", "is-refused"); });
+          uploadQueue = [];
+          loadUploadInfo();
+        }
+        refuseUpload(item, why);
+      }
+      finish();
+    };
+    xhr.onerror = () => { refuseUpload(item, "The connection to the frame was lost."); finish(); };
+    xhr.onabort = () => { refuseUpload(item, "Stopped."); finish(); };
+    xhr.send(item.file);
+  });
+}
+
+function pumpUploads() {
+  while (uploadRunning < UPLOAD_PARALLEL && uploadQueue.length) {
+    const item = uploadQueue.shift();
+    uploadRunning++;
+    sendUpload(item).then(() => {
+      uploadRunning--;
+      drawUploadSummary();
+      pumpUploads();
+    });
+  }
+  drawUploadSummary();
+  if (!uploadRunning && !uploadQueue.length && uploadTotals.saved) {
+    // The scanner needs a moment to find them.
+    setTimeout(() => { loadLibrary(); refreshFolderLists(); }, 4000);
+  }
+}
+
+$("#upstop").onclick = () => {
+  for (const item of uploadQueue) refuseUpload(item, "Stopped.");
+  uploadQueue = [];
+  uploadActive.forEach((xhr) => xhr.abort());
+};
+$("#upclear").onclick = () => {
+  $("#upitems").innerHTML = "";
+  $("#uplist").hidden = true;
+  Object.assign(uploadTotals, { saved: 0, duplicate: 0, refused: 0, skipped: 0, all: 0 });
+};
+$("#pick-files").onclick = () => $("#file-input").click();
+$("#pick-folder").onclick = () => $("#folder-input").click();
+$("#file-input").onchange = (e) => {
+  addUploads([...e.target.files].map((file) => ({ file, folder: "" })));
+  e.target.value = "";
+};
+$("#folder-input").onchange = (e) => {
+  addUploads([...e.target.files].map((file) => {
+    const parts = (file.webkitRelativePath || "").split("/");
+    return { file, folder: parts.slice(0, -1).join("/") };
+  }));
+  e.target.value = "";
+};
+
+/* Dropping anywhere on the page.  A browser that is handed a picture it was
+   not asked to open navigates to it and the page is gone, so every drop of
+   files is taken here, whether uploads are on or not. */
+let dragDepth = 0;
+const dragHasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+function showVeil() {
+  if (!uploadInfo || Date.now() - uploadInfoAt > 15000) loadUploadInfo();
+  $("#veil-text").textContent = uploadOn() ? "Drop to put these on the frame"
+    : "Adding pictures from this page is switched off";
+  $("#veil-note").textContent = uploadOn()
+    ? `They go to ${uploadInfo.folder || "the picture folder"}; a folder keeps its name.`
+    : "Switch it on under Settings, Upload from the browser.";
+  $("#drop-veil").hidden = false;
+}
+window.addEventListener("dragenter", (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  showVeil();
+});
+window.addEventListener("dragover", (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = uploadOn() ? "copy" : "none";
+});
+window.addEventListener("dragleave", (e) => {
+  if (!dragHasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("#drop-veil").hidden = true;
+});
+window.addEventListener("drop", async (e) => {
+  if (!dragHasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $("#drop-veil").hidden = true;
+  if (!uploadOn()) return;
+  document.querySelector('.tab[data-view="library"]').click();
+  addUploads(await collectDrop(e.dataTransfer));
+});
+window.addEventListener("beforeunload", (e) => {
+  if (uploadRunning || uploadQueue.length) { e.preventDefault(); e.returnValue = ""; }
+});
+loadUploadInfo();
 
 /* -------------------------------------------------------------- removed */
 /* Removing moves a picture aside and writes a line about it; this page reads
@@ -697,6 +1152,10 @@ function removalRow(r) {
       `<div class="line">Removed ${escapeHtml(when)}${escapeHtml(by)}</div>` +
       (r.reason
         ? `<div class="line">Could not be read: ${escapeHtml(r.reason)}</div>`
+        : "") +
+      (r.duplicate_of
+        ? `<div class="line" title="${escapeHtml(r.duplicate_of)}">Same file as ${
+            escapeHtml(r.duplicate_of)}, which stays</div>`
         : "") +
       `<div class="line from" title="${escapeHtml(r.original_path)}">${
         escapeHtml(r.original_path)}</div>` +
@@ -841,7 +1300,7 @@ async function emptyTrash() {
 function sourceName(source) {
   return { http: "web page", mqtt: "Home Assistant", keyboard: "keyboard",
            gpio: "button", touch: "screen", internal: "frame",
-           scan: "picframe3 scan" }[source] || source;
+           scan: "picframe3 scan", duplicates: "duplicate check" }[source] || source;
 }
 
 /* "Yesterday at 14:03" beats an ISO timestamp for the question actually being
@@ -872,8 +1331,90 @@ function when_text(iso) {
    up missing exactly the settings nobody thought about. */
 
 let SCHEMA = null;
-let onlySection = "";        // "" shows every section in the full list
-let openJob = null;          // the job whose sheet is on screen, if any
+let openJob = null;          // the job whose page is on screen, if any
+
+/* ---- the settings page ---------------------------------------------------
+   A sidebar of jobs and sections, one page per job, every setting a card with
+   what it does on the left and its control on the right, a preview of what
+   the settings do, and a list of what is still waiting to be written to the
+   config file.
+
+   The frame hears about every change as it is made, as it always has; "Save
+   changes" is what writes them into the config file, and "Undo all" reads the
+   file again.  SAVED is what the file held when this page last looked, so the
+   page can say what differs. */
+let ALL = [], byKey = {}, secByName = {}, jobByName = {}, JOBS = [], OTHER = [];
+let OTHERSET = new Set(), LEFT = [], OWNER = {}, EXTRA = {};
+let SAVED = {};
+let view = (location.hash || "").slice(1) || "pacing";
+let viewQuery = "", showAdv = false, prevView = "pacing", asked = false, night = false;
+let changelogOpenedFor = false;
+
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+const ICONS = {
+  all: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+  pacing: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  framing: '<rect x="3" y="4" width="18" height="16"/><rect x="7" y="8" width="10" height="8"/>',
+  captions: '<rect x="3" y="4" width="18" height="16"/><path d="M7 15h10M9 11h6"/>',
+  library: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  sync: '<path d="M20 8H6l3-3M4 16h14l-3 3"/>',
+  mail: '<rect x="3" y="5" width="18" height="14"/><path d="M3 7l9 6 9-6"/>',
+  video: '<rect x="3" y="5" width="18" height="14"/><path d="M10 9l5 3-5 3z"/>',
+  sleep: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  motion: '<circle cx="12" cy="5" r="2"/><path d="M12 8v6m0 0l-3 6m3-6l3 6M8 11h8"/>',
+  screen: '<rect x="3" y="4" width="18" height="12"/><path d="M8 20h8M12 16v4"/>',
+  places: '<path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  ha: '<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',
+  buttons: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>',
+  web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  logging: '<path d="M5 6h14M5 10h14M5 14h9M5 18h6"/>',
+  health: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/>',
+  net: '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/>',
+  updates: '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 20h16"/>',
+  upload: '<path d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/>',
+  mcp: '<rect x="5" y="8" width="14" height="11"/><path d="M12 8V4M9 13h.01M15 13h.01M9 16h6"/>',
+};
+const SEC_ICON = { display: "screen", slideshow: "pacing", viewer: "framing", library: "library",
+  sync: "sync", mail: "mail", geo: "places", mqtt: "ha", http: "web", input: "buttons",
+  power: "sleep", motion: "motion", health: "health", network: "net", updates: "updates",
+  mcp: "mcp", logging: "logging" };
+function icon(id, size = 20) {
+  const p = ICONS[id] || ICONS[SEC_ICON[id]] || "";
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" ` +
+    `stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ` +
+    `style="flex:none">${p}</svg>`;
+}
+
+/* How the schema's names are shown on this page. */
+const LABEL_OVERRIDE = { updates: "Updates & what’s new" };
+
+/* Everything the sidebar and the pages need, worked out from the schema: the
+   jobs name settings, the sections own them, and what no job claims is shown
+   under the job that owns its section, or as a page of its own. */
+function indexSchema() {
+  ALL = []; byKey = {}; secByName = {}; jobByName = {};
+  for (const s of SCHEMA.sections) {
+    secByName[s.name] = s;
+    for (const f of s.fields) { f.sec = s.name; f.secLabel = s.label; ALL.push(f); byKey[f.key] = f; }
+  }
+  JOBS = (SCHEMA.jobs || []).map((j) => ({ ...j, keys: j.fields.slice() }));
+  JOBS.forEach((j) => { jobByName[j.name] = j; });
+  const claimed = new Set(JOBS.map((j) => j.section));
+  const jobKeys = new Set(JOBS.flatMap((j) => j.keys));
+  OTHER = SCHEMA.sections.filter((x) => !claimed.has(x.name));
+  OTHERSET = new Set(OTHER.map((x) => x.name));
+  LEFT = ALL.filter((f) => !jobKeys.has(f.key) && !OTHERSET.has(f.sec));
+  OWNER = {};
+  JOBS.forEach((j) => { if (!OWNER[j.section]) OWNER[j.section] = j.name; });
+  EXTRA = {};
+  JOBS.forEach((j) => {
+    EXTRA[j.name] = OWNER[j.section] === j.name ? LEFT.filter((f) => f.sec === j.section) : [];
+  });
+  if (!jobByName[view] && !OTHERSET.has(view) && view !== "search") view = JOBS[0] ? JOBS[0].name : "pacing";
+}
+const pageKeys = (j) => j.keys.concat(EXTRA[j.name].map((f) => f.key));
+const take = () => { SAVED = {}; ALL.forEach((f) => { SAVED[f.key] = clone(f.value); }); };
 
 /* The values belong to the picture on screen: a config.yaml in its folder can
    change them.  The frame counts up when another picture brought other ones,
@@ -882,8 +1423,9 @@ let settingsSerial = null;
 let settingsLoading = false;
 let editingSetting = false;
 
-for (const sel of ["#settings", "#sheet-form"]) {
+for (const sel of ["#page"]) {
   const box = $(sel);
+  if (!box) continue;
   const started = (e) => {
     const t = e.target;
     if (t.matches("select, textarea, input:not([type=checkbox])")) editingSetting = true;
@@ -925,82 +1467,458 @@ async function loadSettings() {
 
 function drawLoadedSettings() {
   drawKeys(SCHEMA);
-  drawJobs();
-  // Only when it is on screen: drawing the full list wires up every control on
-  // it, and the address-tiers editor asks the frame for a preview as it does.
-  if (!$("#settings-all").hidden) drawSettings();
-  if (openJob) drawSheet(openJob);   // a sheet left open follows the new values
+  const first = !ALL.length;
+  indexSchema();
+  if (first) take();
+  renderMain();
+  refreshChrome();
 }
 
-/* Every field of every section, by key: the jobs name settings, the sections
-   own them, and this is what turns one into the other. */
-function fieldsByKey() {
-  return Object.fromEntries(
-    SCHEMA.sections.flatMap((s) => s.fields.map((f) => [f.key, f])));
+/* The schema again, after something outside the page changed a setting (the
+   Syncthing switch does): the values follow, what counts as saved does not. */
+async function afterSchemaChange() {
+  SCHEMA = await api("/api/config/schema");
+  const keep = SAVED;
+  indexSchema();
+  SAVED = keep;
+  renderMain();
+  refreshChrome();
 }
 
-function settingCount() {
-  return SCHEMA.sections.reduce((n, s) => n + s.fields.length, 0);
+function fieldsByKey() { return byKey; }
+function settingCount() { return ALL.length; }
+
+/* ---- comparing and showing values ----------------------------------- */
+function norm(f, v) {
+  if (v === null || v === undefined) {
+    if (f.kind === "number" || f.kind === "int") return "";
+    if (["csv", "numbers", "pick", "tiers"].includes(f.kind)) return [];
+    if (f.kind === "json") return {};
+    if (f.kind === "bool") return false;
+    return "";
+  }
+  if (["select", "pick-string", "text", "datalist", "secret"].includes(f.kind)) return String(v);
+  return v;
+}
+const same = (f, a, b) => JSON.stringify(norm(f, a)) === JSON.stringify(norm(f, b));
+function optList(f) {
+  if (f.choices) return f.choices.map((c) => [String(c), String(c)]);
+  return (optionList(f.options) || []).map((x) => [x.name, x.label]);
+}
+function showVal(f, v) {
+  v = norm(f, v);
+  if (EDITORS[f.key]) return sumEditor(f.key, v);
+  switch (f.kind) {
+    case "bool": return v ? "on" : "off";
+    case "secret": return v ? "••••••" : "empty";
+    case "select": case "pick-string": {
+      const o = optList(f).find((x) => x[0] === v);
+      return o ? o[1].split(" — ")[0] : (v === "" ? "empty" : v);
+    }
+    case "pick": {
+      const L = optList(f);
+      return v.length ? v.map((x) => (L.find((o) => o[0] === x) || [x, x])[1]).join(", ") : "none";
+    }
+    case "csv": case "numbers": return v.length ? v.join(", ") : "empty";
+    case "json": { const s = JSON.stringify(v); return s.length > 46 ? s.slice(0, 44) + "…" : s; }
+    case "tiers": return `${v.length} tiers`;
+    default: return v === "" ? "empty" : String(v);
+  }
+}
+const changedFields = () => ALL.filter((f) => !same(f, f.value, SAVED[f.key]));
+const nChanged = (keys) => keys.filter((k) => byKey[k] && !same(byKey[k], byKey[k].value, SAVED[k])).length;
+
+/* A setting the frame was just told about: remember the value here too, so the
+   page agrees with the frame without asking it again. */
+function settingCommitted(key, value) {
+  const f = byKey[key];
+  if (!f) return;
+  f.value = clone(value);
+  refreshChrome();
 }
 
-/* ---- the front door ------------------------------------------------------
-   Nine cards, each a job someone came here to do, each saying what the frame
-   is doing about it now.  The sentences are written by the frame (uischema),
-   not here: one description of what `fit: auto` currently does, shared with
-   the reference, rather than two that can disagree. */
-function drawJobs() {
-  const grid = $("#jobs");
-  grid.innerHTML = (SCHEMA.jobs || []).map((job) => `
-    <button class="job" type="button" data-job="${escapeHtml(job.name)}">
-      <span class="job-kicker">${escapeHtml(job.kicker)}</span>
-      <span class="job-title">${escapeHtml(job.title)}</span>
-      <span class="job-state">${escapeHtml(job.state)}</span>
-      <span class="job-go">Adjust →</span>
-    </button>`).join("");
-  grid.querySelectorAll(".job").forEach((b) => {
-    b.onclick = () => openSheet(b.dataset.job);
-  });
-
-  /* Whatever no card claims gets a link of its own, worked out rather than
-     listed: add a section to the config and it turns up here by itself. */
-  const claimed = new Set((SCHEMA.jobs || []).map((j) => j.section));
-  const rare = [`<button class="linkish" type="button" data-all="">` +
-                `All ${settingCount()} settings</button>`]
-    .concat(SCHEMA.sections.filter((s) => !claimed.has(s.name)).map((s) =>
-      `<button class="linkish" type="button" data-all="${escapeHtml(s.name)}">` +
-      `${escapeHtml(s.label)}</button>`));
-  const strip = $("#rare-links");
-  strip.innerHTML = rare.join(" ");
-  strip.querySelectorAll("[data-all]").forEach((b) => {
-    b.onclick = () => showAll(b.dataset.all);
-  });
+/* ---- the sidebar ---------------------------------------------------------- */
+function renderJobs() {
+  const el = $("#jobs");
+  if (!el) return;
+  el.innerHTML = "";
+  const add = (id, label, n, ic) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-current", id === view ? "true" : "false");
+    b.innerHTML = `<span class="jobs-name">${icon(ic, 20)}<span>${escapeHtml(label)}</span></span>` +
+      (n ? `<span class="badge">${n} changed</span>` : "");
+    b.onclick = () => go(id);
+    el.appendChild(b);
+  };
+  const jobSections = new Set();
+  JOBS.forEach((j) => add(j.name, j.kicker, nChanged(pageKeys(j)), j.name));
+  OTHER.forEach((x) => add(x.name, LABEL_OVERRIDE[x.name] || x.label,
+    nChanged(x.fields.map((f) => f.key)), x.name));
 }
 
-function showJobs() {
-  onlySection = "";
-  $("#settings-front").hidden = false;
-  $("#front-head").hidden = false;
-  $("#settings-all").hidden = true;
-  $("#all-head").hidden = true;
-  $("#settings-advanced-label").hidden = true;
-}
-
-function showAll(section) {
-  onlySection = section || "";
-  $("#settings-front").hidden = true;
-  $("#front-head").hidden = true;
-  $("#settings-all").hidden = false;
-  $("#all-head").hidden = false;
-  $("#settings-advanced-label").hidden = false;
-  const one = SCHEMA.sections.find((s) => s.name === onlySection);
-  $("#all-title").textContent = one ? one.label : `All ${settingCount()} settings`;
-  $("#all-lede").textContent = one ? one.prose
-    : "Generated from the frame's own configuration, so nothing can be missing " +
-      "from it. Grouped the way the config file is.";
-  drawAiTagNote(onlySection === "mcp");
-  drawSettings();
+function go(id) {
+  viewQuery = ""; const qb = $("#q"); if (qb) qb.value = "";
+  view = id;
+  try { history.replaceState(null, "", "#" + id); } catch (e) { /* a sandboxed frame */ }
+  renderMain(); refreshChrome();
   window.scrollTo({ top: 0 });
 }
+
+/* ---- the pages ------------------------------------------------------------- */
+function advChip(n) {
+  return n ? `<div class="chips flt"><button type="button" data-adv="1" aria-pressed="${showAdv}">` +
+    `Show advanced (${n})</button></div>` : "";
+}
+function hiddenNote(n) {
+  return n ? `<p class="fnote">${n} advanced setting${n > 1 ? "s" : ""} hidden.</p>` : "";
+}
+
+function stashParts() {
+  const stash = $("#stash");
+  for (const id of ["sheet-extra", "all-extra", "updates-panel", "history-panel"]) {
+    const el = document.getElementById(id);
+    if (el && el.parentNode !== stash) stash.appendChild(el);
+  }
+}
+
+function claimedBy(f) {
+  const j = JOBS.find((x) => x.keys.includes(f.key));
+  return j ? j.name : (OTHERSET.has(f.sec) ? f.sec : OWNER[f.sec]);
+}
+
+function renderMain() {
+  if (!SCHEMA) return;
+  stashParts();
+  stopSyncPolling();
+  openJob = null;
+  const page = $("#page");
+  const rows = []; // the cards, appended after the head so they can be real nodes
+  let head = "", tail = "", slots = "";
+  let rowsOf = [];           // [{field, showSec}]
+  let extraFor = null;       // "sheet" | "updates" | "ai"
+
+  if (view === "search") {
+    head = `<p class="crumb">Settings / Search</p><h1>${icon("all", 34)}<span>Search results</span></h1>`;
+    const toks = viewQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = ALL.filter((f) => {
+      const hay = `${f.label} ${f.note} ${f.key} ${f.secLabel}`.toLowerCase();
+      return toks.every((t) => hay.includes(t));
+    });
+    head += `<p class="fnote">${list.length} of ${ALL.length} settings match “${escapeHtml(viewQuery)}”, ` +
+      `advanced ones included.</p>`;
+    let last = "";
+    page.innerHTML = head;
+    for (const f of list) {
+      if (f.sec !== last) {
+        last = f.sec;
+        page.insertAdjacentHTML("beforeend",
+          `<h2 class="gh">${icon(SEC_ICON[f.sec], 24)}${escapeHtml(f.secLabel)}</h2>`);
+      }
+      addField(page, f, { row: true, showSec: true });
+    }
+    if (!list.length) page.insertAdjacentHTML("beforeend",
+      `<p class="intro">No setting matches that. Try fewer or different words.</p>`);
+    wireIn(page);
+    return;
+  }
+
+  if (OTHERSET.has(view)) {
+    const x = secByName[view];
+    const label = LABEL_OVERRIDE[x.name] || x.label;
+    page.innerHTML =
+      `<p class="crumb">Settings / ${escapeHtml(label)}</p>` +
+      `<h1>${icon(x.name, 34)}<span>${escapeHtml(label)}</span></h1>` +
+      `<p class="intro">${escapeHtml(x.prose)}</p><div id="slot"></div>` +
+      advChip(x.fields.filter((f) => f.advanced).length) + `<div id="rows"></div>` +
+      hiddenNote(x.fields.filter((f) => !showAdv && f.advanced).length);
+    const slot = $("#slot");
+    if (x.name === "updates") { slot.replaceWith($("#updates-panel")); openUpdatesPanel(); }
+    else if (x.name === "mcp") { slot.replaceWith($("#all-extra")); drawAiTagNote(true); }
+    else slot.remove();
+    const box = $("#rows");
+    x.fields.filter((f) => showAdv || !f.advanced)
+      .forEach((f) => addField(box, f, { row: true }));
+    wireIn(box);
+    if (x.name === "updates") page.appendChild($("#history-panel"));
+    return;
+  }
+
+  const job = jobByName[view];
+  if (!job) return;
+  const s = secByName[job.section];
+  const own = OWNER[job.section] === job.name;
+  const restElsewhere = !own && LEFT.some((f) => f.sec === job.section);
+  const extra = EXTRA[job.name];
+  const vis = extra.filter((f) => showAdv || !f.advanced);
+  const na = extra.filter((f) => f.advanced).length;
+  page.innerHTML =
+    `<p class="crumb">Settings / ${escapeHtml(job.kicker)}</p>` +
+    `<h1>${icon(job.name, 34)}<span>${escapeHtml(job.title)}</span></h1>` +
+    `<p class="intro">${job.keys.length} settings for this job. ${escapeHtml(s ? s.prose : "")}</p>` +
+    `<div id="slot"></div><div id="rows"></div>` +
+    (extra.length
+      ? `<h2 class="gh more-h">More in “${escapeHtml(s.label)}” (${extra.length})</h2>` +
+        `<p class="fnote">The rest of this section’s settings.</p>` +
+        advChip(na) + `<div id="rows-extra"></div>` + hiddenNote(extra.length - vis.length)
+      : "") +
+    (restElsewhere
+      ? `<p class="more"><button type="button" data-open="${escapeHtml(OWNER[job.section])}">` +
+        `The rest of “${escapeHtml(s.label)}” is under ` +
+        `${escapeHtml(jobByName[OWNER[job.section]].kicker)} →</button></p>` : "");
+
+  if (["sync", "mail", "motion"].includes(job.name)) {
+    $("#slot").replaceWith($("#sheet-extra"));
+    openJob = job.name;
+    drawSheetExtra(job);
+  } else {
+    $("#slot").remove();
+    drawSheetExtra(null);
+  }
+  const box = $("#rows");
+  job.keys.forEach((k) => { if (byKey[k]) addField(box, byKey[k], { row: true }); });
+  wireIn(box);
+  const ex = $("#rows-extra");
+  if (ex) {
+    vis.forEach((f) => addField(ex, f, { row: true }));
+    wireIn(ex);
+  }
+}
+
+function wireIn(root) {
+  root.querySelectorAll("[data-key]").forEach(wireControl);
+  root.querySelectorAll("[data-pick-list]").forEach(wirePickList);
+  root.querySelectorAll("[data-tiers]").forEach(wireTiers);
+  root.querySelectorAll("[data-editor]").forEach(wireEditor);
+  wireDependents(root);
+  wireAlternatives(root);
+  wireAliases(root);
+}
+
+/* The updates page is the version line and the release history that used to be
+   behind a link; the history is fetched when the page opens. */
+function openUpdatesPanel() {
+  if ($("#changelog").hidden) toggleChangelog();
+  const v = $("#verbtn");
+  if (v) v.setAttribute("aria-current", "true");
+}
+
+/* What the page shows that depends on values: which cards changed, how many
+   changes each job has, the preview, and what is waiting to be saved. */
+function refreshChrome() {
+  if (!SCHEMA) return;
+  document.querySelectorAll("#page .row[data-row]").forEach((r) => {
+    const f = byKey[r.dataset.row];
+    if (!f) return;
+    const ch = !same(f, f.value, SAVED[f.key]);
+    r.classList.toggle("changed", ch);
+    const c = r.querySelector(".ch"); if (c) c.hidden = !ch;
+    const rs = r.querySelector(".rs"); if (rs) rs.hidden = same(f, f.value, f.default);
+  });
+  renderJobs();
+  preview();
+  const ch = changedFields();
+  $("#diff").innerHTML = ch.length
+    ? ch.map((f) => `<span class="k">${escapeHtml(f.label)}</span>` +
+        `<span class="old">${escapeHtml(showVal(f, SAVED[f.key]))}</span> &nbsp;→&nbsp; ` +
+        `<span class="new">${escapeHtml(showVal(f, f.value))}</span>`).join("")
+    : `<em>Nothing waiting. The frame matches the config file.</em>`;
+  const rs = ch.filter((f) => !f.live);
+  $("#rst").textContent = rs.length
+    ? "Restart needed for: " + rs.slice(0, 4).map((f) => f.label.toLowerCase()).join(", ") +
+      (rs.length > 4 ? ` and ${rs.length - 4} more` : "") + "."
+    : "Restart needed: none.";
+}
+
+/* The one sidebar search: typing leaves the page for the results, and
+   emptying the box goes back to where you were. */
+const searchBox = $("#q");
+searchBox.addEventListener("input", () => {
+  if (!SCHEMA) return;
+  searchBox.placeholder = `Search ${ALL.length} settings`;
+  viewQuery = searchBox.value;
+  if (!viewQuery.trim()) { if (view === "search") go(prevView); return; }
+  if (view !== "search") { prevView = view; view = "search"; renderMain(); }
+  else renderMain();
+  refreshChrome();
+});
+
+$("#verbtn").onclick = () => go("updates");
+
+/* One set of listeners for the whole page: the cards are drawn again whenever
+   the page changes, so nothing is wired to a single card but its own control. */
+const pageEl = $("#page");
+pageEl.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.det) {
+    const c = b.parentNode.querySelector(".kk"); c.hidden = !c.hidden;
+    b.textContent = c.hidden ? "Details" : "Hide details";
+    return;
+  }
+  if (b.dataset.open) { go(b.dataset.open); return; }
+  if (b.dataset.adv) { showAdv = !showAdv; renderMain(); refreshChrome(); return; }
+  if (b.dataset.reset) {
+    const f = byKey[b.dataset.reset];
+    commitValue(f.key, clone(f.default));
+    renderMain(); refreshChrome();
+  }
+});
+pageEl.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.matches && t.matches(".chk input")) {
+    const s = t.parentNode.querySelector("span"); if (s) s.textContent = t.checked ? "On" : "Off";
+  }
+});
+
+/* A value the page itself decided (a reset): tell the frame. */
+function commitValue(key, value) {
+  settingCommitted(key, value);
+  send("set_config", { key, value }).catch(() => {});
+}
+
+/* ---- the preview ------------------------------------------------------------
+   What the settings on screen do, drawn small: the mat, the captions, the
+   brightness, the sleep schedule and the timing of a picture.  It is a
+   drawing, not the frame's own picture. */
+const SCENE = '<i style="left:0;right:0;bottom:0;height:42%;background:#5d7a52"></i>' +
+  '<i style="left:55%;bottom:30%;width:34%;height:34%;background:#7f9a6f;border-radius:50% 50% 0 0"></i>' +
+  '<i style="left:12%;top:14%;width:9%;aspect-ratio:1;background:#f3e3a4;border-radius:50%"></i>';
+const CAPTXT = { title: "Evening on the river", caption: "Dinner by the Tagus",
+  date: "12 August 2024", location: "Lisbon, Portugal" };
+
+$("#ask").onclick = () => { asked = !asked; $("#ask").setAttribute("aria-pressed", asked); preview(); };
+$("#night").onclick = () => { night = !night; $("#night").setAttribute("aria-pressed", night); preview(); };
+
+/* The picture on the wall right now, in place of the drawn scene; the scene
+   stays for a frame that has not shown anything yet. */
+let previewShown = null;
+function paintPreviewPicture(cur) {
+  const key = cur && cur.id ? thumbKey(cur) : "scene";
+  if (key === previewShown) return;
+  previewShown = key;
+  const photo = $("#photo"), bgc = $("#bgc");
+  if (key === "scene") {
+    photo.innerHTML = SCENE; bgc.innerHTML = SCENE;
+    photo.style.background = "#a9c3cf"; bgc.style.background = "#a9c3cf";
+    return;
+  }
+  const img = `<img alt="" src="${escapeHtml(thumbUrl(cur))}" ` +
+    `style="width:100%;height:100%;object-fit:cover;display:block">`;
+  photo.innerHTML = img; bgc.innerHTML = img;
+  photo.style.background = "var(--stage-bg)"; bgc.style.background = "var(--stage-bg)";
+}
+
+function preview() {
+  const cur = (state && state.current) || {};
+  paintPreviewPicture(cur);
+  const real = !!cur.id;
+  if (real) {
+    const iso = cur.taken_at ? new Date(cur.taken_at * 1000).toLocaleDateString(undefined,
+      { day: "numeric", month: "long", year: "numeric" }) : "";
+    CAPTXT.title = cur.title || cur.basename || CAPTXT.title;
+    CAPTXT.caption = cur.caption || CAPTXT.title;
+    CAPTXT.date = iso || CAPTXT.date;
+    CAPTXT.location = cur.location || CAPTXT.location;
+  }
+  const ratio = real && cur.width && cur.height ? `${cur.width} / ${cur.height}` : "4 / 3";
+  const g = (k) => (byKey[k] ? byKey[k].value : undefined);
+  const fit = g("viewer.fit"), px = Number(g("viewer.mat_outer_border")) || 0;
+  const grain = g("viewer.mat_texture"), col = g("viewer.mat_outer_color");
+  const board = $("#board"), photo = $("#photo"), bgc = $("#bgc");
+  const matted = (fit === "mat" || fit === "auto");
+  bgc.hidden = fit !== "blur";
+  if (fit === "cover") {
+    board.style.padding = "0"; board.style.background = "#000"; board.style.backgroundImage = "none";
+    photo.style.position = "absolute"; photo.style.inset = "0"; photo.style.height = "auto";
+    photo.style.width = "100%"; photo.style.aspectRatio = "auto";
+  } else {
+    board.style.padding = (matted ? 4 + px * 0.18 : 0) + "px";
+    board.style.background = matted
+      ? ((Array.isArray(col) && col.length === 3) ? `rgb(${col.join(",")})` : "#e3e6d8") : "#000";
+    if (matted && grain) {
+      board.style.backgroundImage = "radial-gradient(rgba(0,0,0,.07) 1px,transparent 1px)";
+      board.style.backgroundSize = "4px 4px";
+    } else board.style.backgroundImage = "none";
+    photo.style.position = "relative"; photo.style.inset = "auto"; photo.style.height = "100%";
+    photo.style.width = "auto"; photo.style.aspectRatio = ratio;
+  }
+  photo.style.animation = g("slideshow.kenburns") ? "kb 9s ease-in-out infinite alternate" : "none";
+  photo.style.setProperty("--z", g("slideshow.kenburns_zoom") || 1.12);
+
+  let br = Number(g("display.brightness")); if (isNaN(br)) br = 1;
+  let off = false;
+  const sch = g("power.schedule") || {}, dim = g("power.dim_schedule") || {};
+  if (night && g("power.enabled")) {
+    if (Object.keys(sch).length) off = true;
+    else { const v = Object.values(dim).find((x) => typeof x === "number"); if (v !== undefined) br *= v; }
+  }
+  $("#screen").style.filter = `brightness(${Math.round(br * 100)}%)`;
+  $("#off").hidden = !off;
+
+  const parts = g("viewer.show_text") || [], secs = Number(g("viewer.text_seconds")) || 0;
+  const cap = $("#cap"), show = parts.length && (secs > 0 || asked);
+  cap.hidden = !show;
+  if (show) {
+    cap.textContent = parts.map((p) => CAPTXT[p] || p).join(" · ");
+    cap.style.fontSize = (5 + (Number(g("viewer.text_size")) || 34) * 0.2) + "px";
+    const j = g("viewer.text_justify");
+    cap.style.left = j === "L" ? "4%" : j === "R" ? "auto" : "50%";
+    cap.style.right = j === "R" ? "4%" : "auto";
+    cap.style.transform = j === "C" ? "translateX(-50%)" : "none";
+    cap.style.bottom = "4%";
+  }
+  const notes = {
+    auto: `Automatic: ${real && cur.height > cur.width ? "this portrait picture" : "this picture"} on a 16:9 screen goes on a board if the shapes differ.`,
+    mat: `The picture sits in a mat, ${px} px of board.`,
+    cover: "The picture is cropped to cover the whole screen.",
+    contain: "The whole picture is shown with black bars.",
+    blur: "The whole picture sits on a blurred copy of itself.",
+  };
+  let n = notes[fit] || "";
+  n += !parts.length ? " No captions." : (secs > 0 ? ` The caption stays up ${secs} s after each change.`
+    : (asked ? " The caption was asked for." : " Captions appear only when asked for."));
+  if (night) n += off ? " It is 23:30: the screen is off."
+    : (br < Number(g("display.brightness")) ? " It is 23:30: the screen is dimmed."
+      : " It is 23:30: no sleep schedule is set, so the screen stays on.");
+  $("#pnote").textContent = n;
+
+  let t = Number(g("slideshow.interval")); if (!(t > 0)) t = 1;
+  const fd = Math.min(Number(g("slideshow.transition_time")) || 0, t);
+  const nxt = g("slideshow.order") === "shuffle" ? "a picture not yet shown this round"
+    : "any picture, repeats possible";
+  $("#tl").innerHTML = `<i style="width:${(t - fd) / t * 100}%;background:var(--text)"></i>` +
+    `<i style="width:${fd / t * 100}%;background:var(--accent)"></i>`;
+  $("#tlnote").textContent = `Each picture stays ${t} s, the last ${fd} s as a ` +
+    `${g("slideshow.transition")} change. Next: ${nxt}.`;
+}
+
+window.addEventListener("hashchange", () => {
+  const h = location.hash.slice(1);
+  if (SCHEMA && (jobByName[h] || OTHERSET.has(h)) && h !== view) { view = h; renderMain(); refreshChrome(); }
+});
+
+
+function sumEditor(key, v) {
+  const n = (x) => Object.keys(x || {}).length;
+  if (key === "power.schedule") return n(v) ? `${[].concat(...Object.values(v)).length} times` : "never off";
+  if (key === "power.dim_schedule") return n(v) ? `${n(v)} times` : "never dimmed";
+  if (key === "input.gpio_buttons") return n(v) ? `${n(v)} buttons` : "none";
+  return n(v) ? `${n(v)} actions` : "none";
+}
+
+/* Every change the frame is told about goes through send(); the page keeps
+   its copy of the values in step so "Changed" and the diff are always right. */
+const _send = send;
+send = (action, payload = {}) => {
+  if (action === "set_config" && payload.key && byKey[payload.key]) {
+    const f = byKey[payload.key];
+    f.value = f.kind === "secret" ? (payload.value ? "set" : "") : clone(payload.value);
+    if (f.kind === "secret") f.is_set = !!payload.value;
+    queueMicrotask(refreshChrome);
+  }
+  return _send(action, payload);
+};
 
 /* ---- AI tags --------------------------------------------------------------
    On the assistants' page, how far tagging has got and the one thing to do
@@ -1044,121 +1962,8 @@ async function drawAiTagNote(show) {
   }
 }
 
-/* ---- the full list ------------------------------------------------------
-   The whole schema, or one section of it, or whatever matches the search box.
-   This is the page the front door is standing in front of, not a replacement
-   for it: every setting is still here. */
-function drawSettings() {
-  const form = $("#settings");
-  const query = ($("#settings-search")?.value || "").trim().toLowerCase();
-  const showAdvanced = !!$("#settings-advanced")?.checked;
-  form.innerHTML = "";
-  let shown = 0;
+document.addEventListener("keydown", () => {});
 
-  for (const section of SCHEMA.sections) {
-    if (onlySection && section.name !== onlySection) continue;
-    const visible = section.fields.filter((f) => {
-      if (f.advanced && !showAdvanced && !query) return false;
-      if (!query) return true;
-      return (f.label + " " + f.key + " " + f.note).toLowerCase().includes(query);
-    });
-    if (!visible.length) continue;
-    shown += visible.length;
-
-    const block = document.createElement("section");
-    block.className = "settings-group";
-    // With one section on screen the page head has already named it; a second
-    // identical heading under it is furniture.
-    block.innerHTML = (onlySection ? "" :
-                       `<h2>${escapeHtml(section.label)}</h2>` +
-                       `<p class="muted">${escapeHtml(section.prose)}</p>`) +
-                      `<div class="form"></div>`;
-    const grid = block.querySelector(".form");
-    for (const f of visible) addField(grid, f);
-    form.appendChild(block);
-  }
-  if (!shown) {
-    form.innerHTML = `<p class="empty">Nothing matches “${escapeHtml(query)}”.</p>`;
-  }
-  form.querySelectorAll("[data-key]").forEach(wireControl);
-  form.querySelectorAll("[data-pick-list]").forEach(wirePickList);
-  form.querySelectorAll("[data-tiers]").forEach(wireTiers);
-  wireDependents(form);
-  wireAlternatives(form);
-  wireAliases(form);
-}
-
-/* ---- one job's sheet ----------------------------------------------------
-   The same controls as the full list, just fewer of them.  There is no Cancel
-   here on purpose: every control applies to the frame as you leave it, the way
-   the rest of this page has always worked, and the only thing left to decide
-   is whether it also goes into the config file. */
-const sheet = () => $("#sheet-backdrop");
-
-function openSheet(name) {
-  openJob = name;
-  drawSheet(name);
-  sheet().setAttribute("data-open", "");
-}
-
-function drawSheet(name) {
-  const job = (SCHEMA.jobs || []).find((j) => j.name === name);
-  if (!job) return closeSheet();
-  const byKey = fieldsByKey();
-  $("#sheet-kicker").textContent = job.kicker;
-  $("#sheet-title").textContent = job.title;
-  $("#sheet-state").textContent = job.state;
-  drawSheetExtra(job);
-
-  const form = $("#sheet-form");
-  form.innerHTML = "";
-  for (const key of job.fields) {
-    const field = byKey[key];
-    if (field) addField(form, field);
-  }
-  form.querySelectorAll("[data-key]").forEach(wireControl);
-  form.querySelectorAll("[data-pick-list]").forEach(wirePickList);
-  form.querySelectorAll("[data-tiers]").forEach(wireTiers);
-  wireDependents(form);
-  wireAlternatives(form);
-  wireAliases(form);
-
-  // What this job leaves behind in its own section, said as a number so it is
-  // clear the card is a shortcut and not the whole truth.
-  const section = SCHEMA.sections.find((s) => s.name === job.section);
-  const here = job.fields.filter((k) => k.startsWith(`${job.section}.`)).length;
-  const rest = section ? section.fields.length - here : 0;
-  const link = $("#sheet-rest");
-  link.hidden = rest <= 0;
-  if (rest > 0) {
-    link.textContent = `Everything else in ${section.label}: ` +
-      `${rest} more setting${rest === 1 ? "" : "s"} →`;
-    link.onclick = (e) => { e.preventDefault(); closeSheet(); showAll(job.section); };
-  }
-  $("#sheet-note").textContent =
-    "Changes reach the frame as you make them; this writes them into the file.";
-}
-
-async function closeSheet() {
-  if (!openJob) return;
-  openJob = null;
-  editingSetting = false;
-  stopSyncPolling();
-  sheet().removeAttribute("data-open");
-  // The cards summarise the configuration, so they are stale the moment
-  // anything in the sheet changed: ask the frame again rather than guessing.
-  try { await loadSettings(); } catch (err) { /* the frame is busy or down */ }
-}
-
-sheet().addEventListener("click", (e) => { if (e.target === sheet()) closeSheet(); });
-$("#sheet-close").onclick = () => closeSheet();
-$("#sheet-save").onclick = async () => {
-  await api("/api/config?persist=true", { method: "PATCH", body: "{}" });
-  $("#sheet-note").textContent = "Saved to the config file.";
-  $("#saved").textContent = "Saved to the config file.";
-};
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
-$("#settings-back").onclick = () => showJobs();
 
 
 /* ---- Motion sensor ------------------------------------------------------
@@ -1481,7 +2286,7 @@ async function syncAction(el) {
   await refreshSync();
   // The card behind the sheet summarises the settings, and switching
   // Syncthing on changed one of them.
-  try { SCHEMA = await api("/api/config/schema"); drawJobs(); } catch (e) {}
+  try { await afterSchemaChange(); } catch (e) {}
 }
 
 function optionList(name) {
@@ -1494,10 +2299,11 @@ function optionList(name) {
    fix — but "safe because of where the data happens to come from" is exactly
    the kind of safety that stops being true when a setting starts carrying a
    folder name or a tag. */
-function fieldControl(f) {
+function fieldControl(f, opts = {}) {
   const wrap = document.createElement("div");
   wrap.className = "field";
   const wide = ["pick", "pick-string", "json", "tiers", "aliases"].includes(f.kind);
+  const plain = f.kind === "json" && f.key in EDITORS;
   if (wide) wrap.classList.add("field-wide");
 
   let control;
@@ -1537,8 +2343,9 @@ function fieldControl(f) {
       break;
     case "datalist": {
       // A real dropdown of what is actually in the library, but still a text
-      // box: the setting matches any part of a path, so typing "2024" to catch
-      // every folder from that year has to keep working.
+      // box: a folder's name means that folder, and any other text matches any
+      // part of a path, so typing "2024" to catch every folder from that year
+      // has to keep working.
       const id = `list-${f.key.replace(/\W/g, "-")}`;
       const opts = optionList(f.options);
       control = `<input type="text" list="${id}" data-key="${escapeHtml(f.key)}" ` +
@@ -1567,6 +2374,7 @@ function fieldControl(f) {
                 `placeholder="${f.nullable ? "empty = automatic" : "comma separated"}">`;
       break;
     case "json":
+      if (plain) { control = editorBox(f); break; }
       control = `<textarea rows="${jsonRows(f.value)}" data-key="${escapeHtml(f.key)}" ` +
                 `data-kind="json" spellcheck="false">` +
                 `${escapeHtml(JSON.stringify(f.value ?? null, null, 1))}</textarea>`;
@@ -1576,12 +2384,30 @@ function fieldControl(f) {
                 `value="${escapeHtml(f.value ?? "")}">`;
   }
 
+  const note = `<div class="hint">${markdownish(f.note)}</div>`;
+  if (opts.row) {
+    wrap.className = "row" + (wide ? " is-wide" : "");
+    wrap.dataset.row = f.key;
+    const def = showVal(f, f.default);
+    const where = opts.showSec ? `<span class="where">${escapeHtml(f.secLabel)}</span>` : "";
+    const fromFile = f.folder_file ? `<div class="hint folder-file">Set by ` +
+      `<code>${escapeHtml(f.folder_file)}</code>. A change here lasts until ` +
+      `the frame restarts; edit that file to keep it.</div>` : "";
+    wrap.innerHTML =
+      `<div class="l"><h3>${escapeHtml(f.label)}</h3>${where}${note}${fromFile}` +
+      `<div class="meta"><button type="button" class="lk" data-det="1">Details</button>` +
+      `<code class="kk" hidden>${escapeHtml(f.key)}</code>` +
+      `<span>Default ${escapeHtml(def)}</span>` +
+      `<span>${f.live ? "Applies live" : "Applies on restart"}</span>` +
+      (f.advanced ? `<span class="adv">advanced</span>` : "") +
+      `<span class="ch" hidden>Changed</span>` +
+      `<button type="button" class="lk rs" data-reset="${escapeHtml(f.key)}"` +
+      `${same(f, f.value, f.default) ? " hidden" : ""}>Reset to default</button></div></div>` +
+      `<div class="r">${control}</div>`;
+    return wrap;
+  }
   const badge = f.live ? "" : `<span class="badge-restart" ` +
     `title="Saved now; the frame picks it up when it restarts">restart</span>`;
-  const note = `<div class="hint">${markdownish(f.note)}</div>`;
-  // A control nobody has met before needs its explanation before it, not
-  // under it: by the time you have read the tiers box you have already
-  // guessed wrong about what it wants.
   const explainFirst = f.kind === "tiers";
   wrap.innerHTML = `<label>${escapeHtml(f.label)}${badge}</label>` +
                    (explainFirst ? note : "") + control +
@@ -1589,15 +2415,17 @@ function fieldControl(f) {
                    (f.folder_file ? `<div class="hint folder-file">Set by ` +
                      `<code>${escapeHtml(f.folder_file)}</code>. A change here lasts until ` +
                      `the frame restarts; edit that file to keep it.</div>` : "") +
-                   `<div class="hint key">${f.key}</div>`;
+                   `<details class="keydetails"><summary>Details</summary>` +
+                   `<div class="hint key">${f.key}</div></details>`;
   return wrap;
 }
 
 /* A switch that is the alternative to another one goes into the same box,
    next to it; anything else gets a box of its own. */
-function addField(form, f) {
-  if (f.key === "library.subfolder") form.appendChild(aliasPicker());
-  const el = fieldControl(f);
+function addField(form, f, opts = {}) {
+  if (f.key === "library.subfolder") form.appendChild(aliasPicker(opts.row));
+  const el = fieldControl(f, opts);
+  if (opts.row) return form.appendChild(el);
   const other = f.instead_of && form.querySelector(`[data-key="${f.instead_of}"]`);
   if (!other) return form.appendChild(el);
   const box = other.closest(".field");
@@ -1614,8 +2442,16 @@ function addField(form, f) {
    Short names for long folders.  Picking one only fills in "Show only this
    subfolder" below it: the menu has no setting of its own, so it shows
    whichever alias matches that box, however the box came to say it. */
-function aliasPicker() {
+function aliasPicker(row) {
   const wrap = document.createElement("div");
+  if (row) {
+    wrap.className = "row";
+    wrap.innerHTML = `<div class="l"><h3>Folder alias</h3>
+      <div class="hint">Fills in “Show only this subfolder” below.
+        <button class="linkish" type="button">Add or change aliases</button></div></div>
+      <div class="r"><select id="alias-pick" aria-label="Folder alias"></select></div>`;
+    return wrap;
+  }
   wrap.className = "field";
   wrap.innerHTML = `<label for="alias-pick">Folder alias</label>
     <select id="alias-pick"></select>
@@ -1650,10 +2486,9 @@ function wireAliases(form) {
       box.dispatchEvent(new Event("change", { bubbles: true }));
     };
     box.addEventListener("change", () => fillAliases(form));
-    pick.closest(".field").querySelector(".linkish").onclick = async () => {
-      await closeSheet();
-      showAll("library");
-      $("#settings [data-aliases]")?.scrollIntoView({ block: "center" });
+    pick.closest(".row, .field").querySelector(".linkish").onclick = () => {
+      if (!$("#page [data-aliases]")) go(claimedBy(byKey["library.folder_aliases"]));
+      $("#page [data-aliases]")?.scrollIntoView({ block: "center" });
     };
   }
   form.querySelectorAll("[data-aliases]").forEach(wireAliasEditor);
@@ -1705,7 +2540,7 @@ function wireAliasEditor(box) {
     // leave the rows alone, because one of them may be half typed.
     await new Promise((done) => setTimeout(done, 300));
     SCHEMA = await api("/api/config/schema");
-    fillAliases($("#settings"));
+    fillAliases($("#page"));
   };
   box.onchange = () => commit().catch(() => {
     $("#saved").textContent = "The frame did not take the aliases. Try again.";
@@ -1719,6 +2554,245 @@ function wireAliasEditor(box) {
       box.onchange();
     }
   };
+}
+
+/* ---- plain editors for the settings that are really lists ----------------
+   The sleep schedule, the dimming schedule, the push buttons and the keyboard
+   keys are dictionaries in the config file.  Nobody should have to read one to
+   turn the screen off at night, so each gets rows with a day, a time, a pin or
+   a key instead of braces.  What reaches the frame is the same dictionary the
+   config file holds; only the way of typing it has changed. */
+const DAY_CHOICES = [
+  ["all", "Every day"], ["weekday", "Weekdays"], ["weekend", "Weekends"],
+  ["monday", "Monday"], ["tuesday", "Tuesday"], ["wednesday", "Wednesday"],
+  ["thursday", "Thursday"], ["friday", "Friday"], ["saturday", "Saturday"],
+  ["sunday", "Sunday"],
+];
+const DAY_ALIASES = { daily: "all", "*": "all" };
+const ACTION_CHOICES = [
+  ["next", "Next picture"], ["previous", "Previous picture"],
+  ["pause", "Pause or resume"], ["display_toggle", "Screen on or off"],
+  ["info_toggle", "Show or hide the caption"], ["clock_toggle", "Show or hide the clock"],
+  ["delete", "Remove the picture"], ["quit", "Quit"],
+];
+const ACTION_LABELS = Object.fromEntries(ACTION_CHOICES);
+const KEY_CHOICES = (() => {
+  const named = [
+    ["KEY_RIGHT", "Right arrow"], ["KEY_LEFT", "Left arrow"], ["KEY_UP", "Up arrow"],
+    ["KEY_DOWN", "Down arrow"], ["KEY_SPACE", "Space"], ["KEY_ENTER", "Enter"],
+    ["KEY_ESC", "Esc"], ["KEY_TAB", "Tab"], ["KEY_BACKSPACE", "Backspace"],
+    ["KEY_DELETE", "Delete"], ["KEY_HOME", "Home"], ["KEY_END", "End"],
+    ["KEY_PAGEUP", "Page up"], ["KEY_PAGEDOWN", "Page down"],
+    ["KEY_NEXTSONG", "Media: next"], ["KEY_PREVIOUSSONG", "Media: previous"],
+    ["KEY_PLAYPAUSE", "Media: play/pause"],
+  ];
+  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"].map((c) => [`KEY_${c}`, c]);
+  const fkeys = Array.from({ length: 12 }, (_, i) => [`KEY_F${i + 1}`, `F${i + 1}`]);
+  return named.concat(letters, fkeys);
+})();
+const KEY_LABELS = Object.fromEntries(KEY_CHOICES);
+const keyLabel = (k) => KEY_LABELS[k] || k;
+
+const choiceOptions = (choices, current) => {
+  const list = choices.some(([v]) => v === current) ? choices : choices.concat([[current, current]]);
+  return list.map(([v, l]) => `<option value="${escapeHtml(v)}"` +
+    `${v === current ? " selected" : ""}>${escapeHtml(l)}</option>`).join("");
+};
+const removeButton = () =>
+  `<button type="button" class="ed-remove" data-remove>Remove</button>`;
+const RANGE = /^(\d\d:\d\d)-(\d\d:\d\d)$/;
+
+const EDITORS = {
+  "power.schedule": {
+    rows(value) {
+      const rows = [];
+      for (const [day, list] of Object.entries(value || {})) {
+        for (const item of [].concat(list)) {
+          const m = RANGE.exec(String(item));
+          rows.push({ day: DAY_ALIASES[day] || day, from: m ? m[1] : "22:30", to: m ? m[2] : "07:00" });
+        }
+      }
+      return rows;
+    },
+    html(value) {
+      const rows = this.rows(value);
+      return (rows.length ? rows.map((r) => `<div class="ed-row">
+        <label>Days <select data-w="day">${choiceOptions(DAY_CHOICES, r.day)}</select></label>
+        <label>Off from <input data-w="from" type="time" value="${r.from}"></label>
+        <label>until <input data-w="to" type="time" value="${r.to}"></label>
+        ${removeButton()}</div>`).join("")
+        : `<p class="ed-empty">The screen never goes off by itself.</p>`) +
+        `<button type="button" class="btn ed-add" data-add>Add a time</button>`;
+    },
+    read(box) {
+      const out = {};
+      box.querySelectorAll(".ed-row").forEach((row) => {
+        const day = row.querySelector('[data-w="day"]').value;
+        const from = row.querySelector('[data-w="from"]').value;
+        const to = row.querySelector('[data-w="to"]').value;
+        if (from && to) (out[day] = out[day] || []).push(`${from}-${to}`);
+      });
+      return out;
+    },
+    add(value) {
+      const out = JSON.parse(JSON.stringify(value || {}));
+      out.all = [].concat(out.all || [], "22:30-07:00");
+      return out;
+    },
+  },
+  "power.dim_schedule": {
+    rows(value) {
+      return Object.entries(value || {}).map(([range, level]) => {
+        const m = RANGE.exec(range);
+        return { from: m ? m[1] : "19:00", to: m ? m[2] : "22:30",
+                 level: Math.round(Number(level) * 100) || 45 };
+      });
+    },
+    html(value) {
+      const rows = this.rows(value);
+      return (rows.length ? rows.map((r) => `<div class="ed-row">
+        <label>Dim from <input data-w="from" type="time" value="${r.from}"></label>
+        <label>until <input data-w="to" type="time" value="${r.to}"></label>
+        <label class="ed-wide">Brightness
+          <span class="ed-level"><input data-w="level" type="range" min="5" max="100" step="5"
+            value="${r.level}"><output>${r.level}%</output></span></label>
+        ${removeButton()}</div>`).join("")
+        : `<p class="ed-empty">The screen is never dimmed.</p>`) +
+        `<button type="button" class="btn ed-add" data-add>Add a time</button>`;
+    },
+    read(box) {
+      const out = {};
+      box.querySelectorAll(".ed-row").forEach((row) => {
+        const from = row.querySelector('[data-w="from"]').value;
+        const to = row.querySelector('[data-w="to"]').value;
+        const level = Number(row.querySelector('[data-w="level"]').value);
+        if (from && to) out[`${from}-${to}`] = Math.round(level) / 100;
+      });
+      return out;
+    },
+    add(value) {
+      const out = JSON.parse(JSON.stringify(value || {}));
+      out["19:00-22:30" in out ? "21:00-23:00" : "19:00-22:30"] = 0.45;
+      return out;
+    },
+  },
+  "input.gpio_buttons": {
+    rows(value) { return Object.entries(value || {}).map(([action, pin]) => ({ action, pin })); },
+    html(value) {
+      const rows = this.rows(value);
+      const free = ACTION_CHOICES.some(([a]) => !(a in (value || {})));
+      return (rows.length ? rows.map((r) => `<div class="ed-row">
+        <label>Button for <select data-w="action">${choiceOptions(ACTION_CHOICES, r.action)}</select></label>
+        <label>is wired to pin <input data-w="pin" type="number" min="0" max="40" step="1"
+          value="${escapeHtml(r.pin)}"></label>${removeButton()}</div>`).join("")
+        : `<p class="ed-empty">No push buttons are wired to the frame.</p>`) +
+        `<button type="button" class="btn ed-add" data-add${free ? "" : " disabled"}>Add a button</button>`;
+    },
+    read(box) {
+      const out = {};
+      box.querySelectorAll(".ed-row").forEach((row) => {
+        const action = row.querySelector('[data-w="action"]').value;
+        const pin = row.querySelector('[data-w="pin"]').value;
+        if (pin !== "") out[action] = Math.round(Number(pin));
+      });
+      return out;
+    },
+    add(value) {
+      const out = { ...(value || {}) };
+      const action = ACTION_CHOICES.map(([a]) => a).find((a) => !(a in out));
+      const used = new Set(Object.values(out).map(Number));
+      const pin = [17, 27, 22, 23, 24, 25, 5, 6, 12, 13, 16, 19, 20, 21, 26]
+        .find((p) => !used.has(p)) ?? 17;
+      if (action) out[action] = pin;
+      return out;
+    },
+  },
+  "input.keymap": {
+    html(value) {
+      const map = value || {};
+      const actions = ACTION_CHOICES.map(([a]) => a).concat(Object.keys(map).filter((a) => !(a in ACTION_LABELS)));
+      return `<p class="ed-hint">Type the key names, separated by commas. Letters, digits, F1\u2013F12, Space, Enter, Esc, Tab and the arrow keys all work.</p>` +
+        actions.map((action) => `<div class="ed-row ed-keyrow" data-action="${escapeHtml(action)}">
+          <span class="ed-name">${escapeHtml(ACTION_LABELS[action] || action)}</span>
+          <input data-w="keys" type="text" spellcheck="false" placeholder="no key"
+            aria-label="Keys for ${escapeHtml(ACTION_LABELS[action] || action)}"
+            value="${escapeHtml((map[action] || []).map(keyLabel).join(", "))}"></div>`).join("");
+    },
+    read(box) {
+      const out = {};
+      const byLabel = Object.fromEntries(KEY_CHOICES.map(([k, l]) => [l.toLowerCase(), k]));
+      box.querySelectorAll(".ed-keyrow").forEach((row) => {
+        const keys = row.querySelector("[data-w=keys]").value.split(",")
+          .map((s) => s.trim()).filter(Boolean).map((s) => {
+            if (/^KEY_/i.test(s)) return s.toUpperCase();
+            const hit = byLabel[s.toLowerCase()];
+            if (hit) return hit;
+            return "KEY_" + s.toUpperCase().replace(/\s+/g, "");
+          });
+        if (keys.length) out[row.dataset.action] = keys;
+      });
+      return out;
+    },
+  },
+};
+
+function editorBox(f) {
+  return `<div class="editor" data-editor data-key="${escapeHtml(f.key)}" data-kind="list"></div>`;
+}
+
+function wireEditor(box) {
+  const key = box.dataset.key;
+  const ed = EDITORS[key];
+  const field = fieldsByKey()[key];
+  let value = JSON.parse(JSON.stringify(field ? field.value || {} : {}));
+  const draw = () => { box.innerHTML = ed.html(value); };
+  const commit = () => {
+    send("set_config", { key, value });
+    unsaved(key);
+  };
+  draw();
+
+  box.oninput = (e) => {
+    // A slider shows its number while it moves; the frame hears about it when
+    // it stops.
+    if (e.target.type === "range") e.target.nextElementSibling.textContent = `${e.target.value}%`;
+  };
+  box.onchange = (e) => {
+    const t = e.target;
+    if (t.matches("[data-pick]")) {
+      if (!t.value) return;
+      const row = t.closest("[data-action]");
+      const act = row.dataset.action;
+      value = { ...value, [act]: [...(value[act] || []), t.value] };
+      draw(); commit(); return;
+    }
+    if (!t.matches("[data-w]") || !ed.read) return;
+    value = ed.read(box);
+    commit();
+    if (t.tagName === "SELECT") draw();
+  };
+  box.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-add")) { value = ed.add(value); draw(); commit(); }
+    else if (b.hasAttribute("data-remove")) {
+      b.closest(".ed-row").remove();
+      value = ed.read(box); draw(); commit();
+    } else if (b.dataset.drop) {
+      const act = b.closest("[data-action]").dataset.action;
+      const left = (value[act] || []).filter((k) => k !== b.dataset.drop);
+      value = { ...value };
+      if (left.length) value[act] = left; else delete value[act];
+      draw(); commit();
+    }
+  };
+}
+
+/* What the status line says after a change.  It names the setting the way the
+   page does, not the way the config file does. */
+function unsaved(key) {
+  const f = fieldsByKey()[key];
+  $("#saved").textContent = `${f ? f.label : key} changed. Not saved yet.`;
 }
 
 /* ---- address tiers -------------------------------------------------------
@@ -1831,7 +2905,7 @@ function wireDependents(form) {
     const update = () => {
       const value = other ? other.value : (fieldsByKey()[key] || {}).value;
       el.disabled = String(value) !== wanted;
-      el.closest(".field").classList.toggle("field-off", el.disabled);
+      el.closest(".row, .field").classList.toggle("field-off", el.disabled);
     };
     if (other) other.addEventListener("change", update);
     update();
@@ -1965,25 +3039,45 @@ themePicker.onchange = () => {
   else document.documentElement.dataset.theme = choice;
   try { localStorage.setItem("picframe3-theme", choice); } catch (err) { /* private window */ }
 };
-
-/* Typing is a way into the full list, not a filter on the cards: a card is a
-   job, and half a job is nothing.  Emptying the box again puts the front door
-   back, unless a single section was chosen deliberately. */
-$("#settings-search").oninput = () => {
-  if (!SCHEMA) return;
-  const query = $("#settings-search").value.trim();
-  if (query && $("#settings-all").hidden) showAll("");
-  else if (!query && !onlySection) showJobs();
-  else drawSettings();
-};
-$("#settings-advanced").onchange = () => { if (SCHEMA) drawSettings(); };
+const markThemePills = () => document.querySelectorAll("[data-theme-pick]").forEach((b) =>
+  b.setAttribute("aria-pressed", String(b.dataset.themePick === themePicker.value)));
+document.querySelectorAll("[data-theme-pick]").forEach((b) => {
+  b.onclick = () => { themePicker.value = b.dataset.themePick; themePicker.onchange(); markThemePills(); };
+});
+markThemePills();
 
 $("#save").onclick = async () => {
-  await api("/api/config?persist=true", { method: "PATCH", body: "{}" });
-  $("#saved").textContent = "Saved to the config file.";
+  const btn = $("#save"), label = btn.textContent;
+  if (btn.disabled) return;
+  /* Show that something is happening: a spinner and "Saving…" for at least
+     a moment (the write itself can be over in a few milliseconds, which
+     reads as nothing having happened), then a tick. */
+  btn.disabled = true;
+  btn.classList.add("is-busy");
+  btn.textContent = "Saving…";
+  $("#saved").textContent = "";
+  const started = Date.now();
+  try {
+    await api("/api/config?persist=true", { method: "PATCH", body: "{}" });
+    const wait = 600 - (Date.now() - started);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    take(); refreshChrome();
+    $("#saved").textContent = "Saved to the config file.";
+    btn.classList.remove("is-busy");
+    btn.classList.add("is-done");
+    btn.textContent = "Saved";
+    await new Promise((r) => setTimeout(r, 1400));
+  } catch (err) {
+    $("#saved").textContent = `Could not save: ${err.message}`;
+  } finally {
+    btn.classList.remove("is-busy", "is-done");
+    btn.textContent = label;
+    btn.disabled = false;
+  }
 };
 $("#reload").onclick = async () => {
   await send("reload");
+  SAVED = {}; ALL = [];
   await loadSettings();
   $("#saved").textContent = "Reloaded from the config file.";
 };
@@ -2067,6 +3161,7 @@ function renderUpdate() {
   }
 
   $("#frame-version").textContent = state.version ? `picframe3 ${state.version}` : "";
+  $("#verbtn").textContent = state.version ? `picframe3 ${state.version} \u00b7 What\u2019s new` : "What\u2019s new";
   $("#update-check").hidden = !(version && u.enabled);
   $("#update-check-said").textContent = u.enabled ? updateCheckSaid : "";
 
@@ -2175,6 +3270,45 @@ $("#update-check").onclick = () => lookForUpdate();
 $("#update-install").onclick = () => installUpdate();
 $("#update-log").onclick = () => showUpdateLog();
 
+/* What's new: the history of every version, from the changelog that is
+   written out of the commit messages and ships with the code.  Fetched the
+   first time the link is pressed, then kept. */
+let changelogLoaded = false;
+
+async function toggleChangelog() {
+  const box = $("#changelog");
+  if (!box.hidden) { box.hidden = true; return; }
+  if (!changelogLoaded) {
+    box.textContent = "Loading…";
+    box.hidden = false;
+    try {
+      const res = await fetch("/api/changelog");
+      const log = await res.json();
+      box.innerHTML = renderChangelog(log);
+      changelogLoaded = true;
+    } catch (err) {
+      box.textContent = "The changelog could not be loaded just now.";
+    }
+  }
+  box.hidden = false;
+}
+
+function renderChangelog(log) {
+  const versions = log.versions || [];
+  if (!versions.length) return "<p class=\"muted\">No changelog in this version.</p>";
+  return versions.map((v) => {
+    const items = v.items.map((item) => {
+      const text = escapeHtml(item.text).replace(/#(\d+)/g,
+        (_, n) => log.repo
+          ? `<a href="${log.repo}/issues/${n}" target="_blank" rel="noopener">#${n}</a>`
+          : `#${n}`);
+      return `<li>${text}</li>`;
+    }).join("");
+    return `<h4>${escapeHtml(v.version)} <span class="muted">${escapeHtml(v.date)}</span></h4><ul>${items}</ul>`;
+  }).join("");
+}
+
+
 /* ----------------------------------------------------------------- shutdown
    Not a restart with nothing after it: the Pi powers off and only the power
    switch brings it back, which is why this one does not wait for the frame to
@@ -2218,7 +3352,7 @@ function renderRestartNotice() {
      to save" belongs — a notice at the top of a page you have scrolled away
      from is a notice nobody is looking at.  That leaves the notice the one
      thing only it can say: which settings are waiting for a restart. */
-  for (const sel of [".save-bar", ".sheet-foot"]) {
+  for (const sel of [".save-bar"]) {
     const bar = document.querySelector(sel);
     if (bar) bar.classList.toggle("is-clean", !unsaved);
   }

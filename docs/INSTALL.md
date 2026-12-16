@@ -237,8 +237,12 @@ folders above them as well. With `South_Africa/South_Africa_2004/Cango_caves`,
 choosing `South_Africa_2004` shows every picture of the trip, from all the
 folders inside it, and the number beside it counts them all. The same goes for
 the **Folder** list in the filter panel, which decides what the frame shows.
-The **Show only pictures whose path contains this** setting takes any part of
-a path you type, so `2004` there shows every folder with 2004 in its name.
+Choosing a folder shows that folder and the folders inside it, and nothing
+else: `Trail` does not bring in a folder called `rail_trail` somewhere else.
+In the **Show only the pictures in this folder** setting you can also type
+part of a name. Text that is not the name of one of your folders is looked for
+anywhere in the path, so `2004` there shows every folder with 2004 in its
+name. Capital letters make no difference.
 
 **Search.** The search box looks in the file's path and name, its title and
 caption, its tags and its place name (and in the AI tags, if an assistant has
@@ -610,6 +614,19 @@ journalctl -u picframe3@pi -n 50
 on the desktop image, or an `ssh` session is running `picframe3 run` at the same
 time as the service. Stop the other one. On a desktop image:
 `sudo systemctl set-default multi-user.target && sudo reboot`.
+
+**The frame drops off the network and does not come back** — on a 5 GHz network
+the router sometimes has to leave its channel because it has heard radar (a
+router's log says so: *"Radar wurde auf Kanal 52-64 erkannt"*, or in English a
+DFS event). Some Raspberry Pi Wi-Fi drivers do not follow the change and stay
+disconnected until the Pi is restarted. picframe3 handles this itself: a frame
+that still sees its own network but has not been able to join it for an hour
+(`network.reboot_if_seen_minutes`) restarts, and a router that is switched off
+is never answered with a restart. Setup also turns Wi-Fi power saving off and
+keeps the journal across restarts, so `journalctl -b -1 -u 'picframe3@*'` shows
+what happened. If you would rather avoid the problem at the source, give the
+router's 5 GHz band a fixed channel without radar detection (36 to 48); how to
+do that differs by router, and it is optional.
 
 **"permission denied" on /dev/dri/card0** — you have not rebooted (or logged
 out and in) since the installer added the groups.

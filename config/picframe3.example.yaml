@@ -257,7 +257,7 @@ viewer:
 
 # Where the photographs are and how they are indexed.
 library:
-  # One per line. ~ is your home directory. (restart)
+  # ~ is your home directory. (restart)
   picture_folders: [~/Pictures]
   # Plug in a USB stick (exFAT or FAT32) and the frame shows only the
   # pictures on it, within a few seconds of the stick being read. Pull it
@@ -289,8 +289,9 @@ library:
   # trash: that deletes the files and keeps the lines about them. (restart)
   # (advanced)
   deleted_folder: ~/.local/share/picframe3/deleted
-  # Show only pictures whose path contains this. Pick one of your folders,
-  # or type any part of a path. Empty shows everything.
+  # Show only the pictures in this folder and the folders inside it. Pick
+  # one of your folders, or type part of a name to catch every folder that
+  # contains it. Empty shows everything.
   subfolder: ''
   # Short names for folders with long ones, offered in a menu above “Show
   # only this subfolder”. Each is a name and a folder, written from the
@@ -371,14 +372,35 @@ mail:
   # of 25, a little after one another.
   check_minutes: 15.0
   # The folder for the pictures, inside your first picture folder. Each file
-  # is named after the day the mail was sent, followed by its own name.
-  # Empty puts them straight into the picture folder.
+  # is named after the day the mail was sent, followed by its own name. In
+  # the Library, pick this folder in the folder list to see just these
+  # pictures. Empty puts them straight into the picture folder.
   save_to: Mail
   # **Keep** leaves every mail in the mailbox and remembers which ones it
   # has already looked at. **Delete** deletes a mail once all its pictures
   # are on the frame, which keeps a small mailbox from filling up. Mail from
   # anybody else is never touched.
   after_fetch: keep
+
+# Pictures from this page — drop photographs or whole folders onto the
+# Library tab in a browser and they end up on the frame. You find them
+# again in the Library, under the folder named below (Upload), and can
+# filter by it there. Off until you switch it on.
+upload:
+  # Let a browser put pictures and videos on the frame from the web page.
+  # Whoever can open this page can then add pictures, so with no password on
+  # the web interface (http.auth_user) that is anybody on your network.
+  # Pictures that are on the frame already are not saved a second time.
+  enabled: false
+  # The folder for the uploaded pictures, inside your first picture folder.
+  # A folder that is dropped on the page keeps its name as a subfolder here,
+  # up to four levels deep, and a name that is taken gets a number. Empty
+  # puts them straight into the picture folder.
+  save_to: Upload
+  # The largest single file the frame takes, in megabytes. A video from a
+  # phone is often a few hundred. The frame also refuses a file when the
+  # disk would be left with less than a quarter of a gigabyte. (advanced)
+  max_file_mb: 500
 
 # Turning GPS coordinates into place names for captions.
 geo:
@@ -544,7 +566,8 @@ health:
 # breaks.
 network:
   # Check every so often that the frame can still reach the house, and say
-  # so in Home Assistant.
+  # so in Home Assistant. Switch it off if the frame has no router by
+  # design, such as a hotspot or a direct cable to one computer.
   enabled: true
   # Empty means your router, found automatically. Never put an address on
   # the internet here — the frame would mend a link that is not broken.
@@ -567,6 +590,22 @@ network:
   # After mending, wait this long before checking again — a link that has
   # just come back needs a moment to finish coming back. (advanced)
   settle: 45.0
+  # The backstop: restart the Pi once the network has been gone this many
+  # hours, whatever the cause, for a radio too broken even to look for
+  # networks. Twelve outlasts a Wi-Fi switched off every night. It counts
+  # from the start of the outage. 0 turns it off. Neither restart happens
+  # until the network has been up once since the frame started, nor in the
+  # first hour after a boot.
+  reboot_after_hours: 12.0
+  # Last resort, and the one that matters: when the frame can still see its
+  # own Wi-Fi but has not been able to join it for this many minutes,
+  # restart the Pi. The router is up, so the fault is in the frame —
+  # typically a Wi-Fi driver left hanging after the router changed channel
+  # to avoid radar. Reconnecting cannot fix that; only a restart does. A
+  # router that is switched off, at night or in a power cut, is never
+  # answered with a restart, because the frame cannot see its network then.
+  # 0 turns this off.
+  reboot_if_seen_minutes: 60.0
 
 # Whether the frame looks for a newer version of itself. A note beside the
 # version on this page, nothing more.

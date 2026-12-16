@@ -29,10 +29,11 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
+from .. import upload as upload_module
 from ..config import HttpConfig
 from ..events import Action, Command
 from ..install import install_hint
-from ..library.db import like_escape
+from ..library.db import folder_matches, like_escape
 
 _log = logging.getLogger(__name__)
 
@@ -318,9 +319,15 @@ class _LocalNetworkGuard:
 
     def __init__(self, app, *, max_body: int = MAX_BODY_BYTES,
                  allowed_hosts: set[str] | None = None,
-                 allowed_origins: list[str] | None = None):
+                 allowed_origins: list[str] | None = None,
+                 path_limits: dict | None = None):
         self.app = app
         self.max_body = max_body
+        #: Paths that may take a larger body than the rest, each with a
+        #: function that says how large *now* (the upload limit is a setting).
+        #: Nothing else about the guard changes for them: the Host and Origin
+        #: checks still apply in full.
+        self.path_limits = dict(path_limits or {})
         self.allowed_hosts = allowed_hosts or set()
         #: Sites named in `http.cors_origins`.  Without this the CORS policy
         #: was a setting that did nothing for anything that changes state: the
@@ -343,8 +350,12 @@ class _LocalNetworkGuard:
 
     def _refuse(self, scope: dict) -> tuple[int, str] | None:
         length = _header(scope, "content-length")
-        if length.isdigit() and int(length) > self.max_body:
-            return (413, f"the request body may not exceed {self.max_body} bytes")
+        limit = self.max_body
+        bigger = self.path_limits.get(scope.get("path", ""))
+        if bigger is not None:
+            limit = max(limit, int(bigger()))
+        if length.isdigit() and int(length) > limit:
+            return (413, f"the request body may not exceed {limit} bytes")
         if not length and "chunked" in _header(scope, "transfer-encoding").lower():
             # A chunked body announces no length, so the check above cannot see
             # it -- and Starlette buffers the whole thing before a handler runs.
@@ -392,6 +403,12 @@ class HttpServer:
         self._shot_task: asyncio.Task | None = None
         self._shot_data: bytes | None = None
         self._shot_at = 0.0
+        #: Two uploads at a time.  A third waits its turn, so a folder of a
+        #: thousand pictures does not mean a thousand files being written at
+        #: once on a Pi that is also drawing the slideshow.
+        self._upload_slots = asyncio.Semaphore(2)
+        #: What was uploaded since the frame started, by content.
+        self._uploaded: dict[str, str] = {}
         self.api = self._build()
 
     # ------------------------------------------------------------------
@@ -474,7 +491,9 @@ class HttpServer:
         # anything.
         api.add_middleware(_LocalNetworkGuard, max_body=MAX_BODY_BYTES,
                            allowed_hosts=self.allowed_hosts(),
-                           allowed_origins=origins)
+                           allowed_origins=origins,
+                           path_limits={"/api/upload":
+                                        lambda: upload_module.limit_bytes(self.app.config)})
 
         auth = self._auth_dependency()
         guard = [Depends(auth)] if auth else []
@@ -738,6 +757,16 @@ class HttpServer:
 
             return {"log": await _in_thread(read_log_tail, 60)}
 
+        @api.get("/api/changelog", dependencies=guard)
+        async def changelog():
+            """What changed in each version, newest first.
+
+            Written from the commit messages by tools/gen_changelog.py and
+            shipped inside the package, so it works on a frame with no route to
+            GitHub and always describes the version that is running.
+            """
+            return await _in_thread(_read_changelog)
+
         # -- syncthing -------------------------------------------------
         def _screen_one_only() -> None:
             """Syncthing and the mailbox belong to screen 1 of two."""
@@ -819,6 +848,23 @@ class HttpServer:
             except sync_module.SyncError as exc:
                 raise HTTPException(400, str(exc)) from exc
             return await _in_thread(sync_module.status, self.app.config)
+
+        # -- pictures dropped on the page ---------------------------------
+        @api.get("/api/upload", dependencies=guard)
+        async def upload_status():
+            """Whether uploads are on, where they go, how large a file may be."""
+            return upload_module.status(self.app.config)
+
+        @api.put("/api/upload", dependencies=guard)
+        async def upload_file(request: Request, name: str = Query(..., max_length=400),
+                              folder: str = Query("", max_length=1000)):
+            """One picture or video as the request body.  See picframe3.upload."""
+            async with self._upload_slots:
+                try:
+                    return await upload_module.receive(self.app, request, name, folder,
+                                                       self._uploaded)
+                except upload_module.UploadError as exc:
+                    raise HTTPException(exc.status, exc.message) from None
 
         # -- photographs by mail ----------------------------------------
         @api.get("/api/mail", dependencies=guard)
@@ -919,6 +965,44 @@ class HttpServer:
             # and never decodes them, so a 500-megapixel TIFF costs the frame
             # nothing but the read.
             return FileResponse(record.path)
+
+        # -- duplicates ------------------------------------------------
+        # Identical files only, found in a thread of their own; the page asks
+        # again until the check says it is done.  Removing goes the frame's
+        # usual way, so every extra copy is in the Removed tab afterwards.
+        @api.get("/api/duplicates", dependencies=guard)
+        async def duplicates(limit: int = Query(100, le=1000)):
+            return await _in_thread(self.app.duplicate_finder().status, limit)
+
+        @api.post("/api/duplicates/scan", dependencies=guard)
+        async def duplicates_scan():
+            """Start a check, unless one is already running."""
+            if self.app.library is None:
+                raise HTTPException(503, "no library")
+            finder = self.app.duplicate_finder()
+            started = finder.start()
+            return {"started": started, **await _in_thread(finder.status, 0)}
+
+        @api.post("/api/duplicates/remove", dependencies=guard)
+        async def duplicates_remove(body: dict | None = None):
+            """Keep one copy of each, move the others to the Removed tab.
+
+            ``{"groups": [{"keep": 12, "remove": [30, 31]}]}`` settles those
+            groups; ``{"all": true}`` settles every group the last check found
+            with the copy it suggested.
+            """
+            body = dict(body or {})
+            if body.get("all"):
+                groups = None
+            else:
+                groups = body.get("groups")
+                if not isinstance(groups, list) or not groups:
+                    raise HTTPException(422, "send groups, or all: true")
+                groups = [g for g in groups if isinstance(g, dict)]
+            result = await self.app._remove_duplicates(groups, source="http")
+            if not result.get("ok"):
+                raise HTTPException(403, result.get("error", "cannot remove them"))
+            return result
 
         # -- removed pictures ------------------------------------------
         # The journal, not the folder listing: the folder only knows there is
@@ -1404,15 +1488,16 @@ class HttpServer:
     def _folder_counts(self) -> list[tuple[str, int]]:
         """The folder dropdown's options: short names, with a count each.
 
-        Counted the way the filter chooses, by the name anywhere in the path,
-        so the number is what the frame then shows: a folder's count includes
-        the folders below it (3.22.0).
+        Counted the way the filter chooses, by whole folder names, so the
+        number is what the frame then shows: a folder's count includes the
+        folders below it (3.22.0), and not a folder elsewhere whose name merely
+        contains it (3.29.1).
         """
         counts: dict[str, int] = {}
         wanted = set(self.app.folder_choices())
         for path, count in self.app.library.folders():
             for name in wanted:
-                if name in path:
+                if folder_matches(name, path):
                     counts[name] = counts.get(name, 0) + count
         return sorted(counts.items())
 
@@ -1500,6 +1585,17 @@ class HttpServer:
         except asyncio.CancelledError:
             server.should_exit = True
             raise
+
+
+def _read_changelog() -> dict[str, Any]:
+    from importlib.resources import files
+
+    try:
+        text = files("picframe3").joinpath("data/changelog.json").read_text(
+            encoding="utf-8")
+        return json.loads(text)
+    except (OSError, ValueError):
+        return {"repo": "", "versions": []}
 
 
 async def _in_thread(func, *args):
@@ -1607,6 +1703,7 @@ def _removal(entry: dict, folder: str, hold: dict | None = None) -> dict:
         "removed_iso": entry.get("removed_iso") or "",
         "source": entry.get("source") or "",
         "reason": entry.get("reason") or "",
+        "duplicate_of": entry.get("duplicate_of") or "",
         "taken_at": entry.get("taken_at"),
         "taken_iso": entry.get("taken_iso") or "",
         "title": entry.get("title") or "",

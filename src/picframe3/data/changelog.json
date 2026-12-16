@@ -1,0 +1,682 @@
+{
+ "repo": "https://github.com/sapnho/Digital-Picture-Frame-Pi-2026",
+ "versions": [
+  {
+   "version": "3.36.0",
+   "date": "2026-12-16",
+   "items": [
+    {
+     "text": "Find duplicate files in the Library and move the extra copies to the Removed list (#31)",
+     "issues": [
+      31
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.35.2",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "The page header shows the frame's hostname instead of Picture Frame (#30)",
+     "issues": [
+      30
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.35.1",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Save button shows progress; Library folder lists refresh after uploads and mail; Upload icon and hint; one clean arrow in drop-down lists (#30)",
+     "issues": [
+      30
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.35.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Upload from the web page with drop and folders; one scrollbar in Settings; mail skips pictures the frame already has (#30)",
+     "issues": [
+      30
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.34.4",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Phones: all four tabs fit on one line, the save bar takes one row",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.34.3",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Updates page: the update setting and the update note come before the release history",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.34.2",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "The settings preview shows the picture that is on the wall right now",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.34.1",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Removed list: the picture no longer overlaps the text",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.34.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "Now playing, Library and Removed in the same soft look as the settings",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.33.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "The settings page now looks and works like the approved mockup",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.32.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "A sidebar on the settings page",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.31.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "A softer web interface, light and dark, with plain editors for schedules",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.30.1",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "What's new goes back to the first version",
+     "issues": []
+    },
+    {
+     "text": "Doctor: ask polkit when the rules folder is unreadable",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.30.0",
+   "date": "2026-12-15",
+   "items": [
+    {
+     "text": "What's new in Settings, a changelog built from the commit messages (#28)",
+     "issues": [
+      28
+     ]
+    },
+    {
+     "text": "Wi-Fi watchdog: restart the Pi when the router is in sight but the radio won't join",
+     "issues": []
+    },
+    {
+     "text": "Fix import order in cli.py (ruff)",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.29.1",
+   "date": "2026-12-13",
+   "items": [
+    {
+     "text": "A folder in the filter means that folder, not every name containing it",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.29.0",
+   "date": "2026-12-13",
+   "items": [
+    {
+     "text": "Play pictures from a USB stick, mounted automatically (#4)",
+     "issues": [
+      4
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.28.0",
+   "date": "2026-12-12",
+   "items": [
+    {
+     "text": "Two screens on one Pi 5, each with its own slideshow (#20)",
+     "issues": [
+      20
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.27.0",
+   "date": "2026-12-11",
+   "items": [
+    {
+     "text": "Videos in the same mat as photographs, as an option (#27)",
+     "issues": [
+      27
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.26.1",
+   "date": "2026-12-11",
+   "items": [
+    {
+     "text": "Wipe and push transitions move the way their names say (#25)",
+     "issues": [
+      25
+     ]
+    },
+    {
+     "text": "Push_right and push_down complete the push transitions (#25)",
+     "issues": [
+      25
+     ]
+    },
+    {
+     "text": "Portrait pairs only from the same folder, as an option (#26)",
+     "issues": [
+      26
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.26.0",
+   "date": "2026-12-11",
+   "items": [
+    {
+     "text": "Photographs by mail, the frame fetches pictures from a mailbox (#24)",
+     "issues": [
+      24
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.25.0",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "text": "Picframe3 scan --move-unreadable moves damaged files out of the way (#23)",
+     "issues": [
+      23
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.24.1",
+   "date": "2026-12-10",
+   "items": [
+    {
+     "text": "Picframe3 scan says why a file could not be read (#23)",
+     "issues": [
+      23
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.24.0",
+   "date": "2026-12-09",
+   "items": [
+    {
+     "text": "Ken Burns can pan across the whole picture, like the old picframe",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.23.0",
+   "date": "2026-12-09",
+   "items": [
+    {
+     "text": "A motion sensor turns the screen on and off (#21)",
+     "issues": [
+      21
+     ]
+    },
+    {
+     "text": "Tags written by Windows Explorer, Lightroom and digiKam are read",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.22.0",
+   "date": "2026-12-06",
+   "items": [
+    {
+     "text": "A sharp mat shadow under a lamp, and folders above the pictures",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.21.0",
+   "date": "2026-12-04",
+   "items": [
+    {
+     "text": "An AI assistant can tag the pictures, in any language",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.20.0",
+   "date": "2026-12-04",
+   "items": [
+    {
+     "text": "AI assistants (MCP) can look at and drive the frame",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.19.2",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "The Now playing preview is half the size, smaller still for portrait",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.19.1",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "The Removed tab lists the pictures that came back, at the top",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.19.0",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "The Update button works without the sudo password; Syncthing rule tightened",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.18.1",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "The installer shows what it is doing, and asks for the password first",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.18.0",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "The settings page says when there is a newer version, and can install it",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.17.1",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "Library and Removed show whole pictures, not square cuts",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.17.0",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "Light on the mat comes from the top left, new setting viewer.mat_light",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.16.4",
+   "date": "2026-11-30",
+   "items": [
+    {
+     "text": "Doctor sees polkit rules in the root-only rules folder (#7), web page files are revalidated after an update (#17)",
+     "issues": [
+      7,
+      17
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.16.3",
+   "date": "2026-11-29",
+   "items": [
+    {
+     "text": "Folders taken out of picture_folders leave the index on the next scan (#15)",
+     "issues": [
+      15
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.16.2",
+   "date": "2026-11-28",
+   "items": [
+    {
+     "text": "Muted videos decode their sound into a fakesink (#15)",
+     "issues": [
+      15
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.16.1",
+   "date": "2026-11-28",
+   "items": [
+    {
+     "text": "A stuck video moves on instead of restarting (#15), version shown in Settings",
+     "issues": [
+      15
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.16.0",
+   "date": "2026-11-28",
+   "items": [
+    {
+     "text": "Portrait screens (#10), 11 issue fixes, pause toggles and resumes where it stopped",
+     "issues": [
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.15.3",
+   "date": "2026-11-27",
+   "items": [
+    {
+     "text": "Fix P key: pause now toggles on keyboard and GPIO buttons",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.15.2",
+   "date": "2026-10-05",
+   "items": [
+    {
+     "text": "Video Orientation",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.15.1",
+   "date": "2026-09-17",
+   "items": [
+    {
+     "text": "Shuffle Save Fix",
+     "issues": []
+    },
+    {
+     "text": "Spanish issue",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.15.0",
+   "date": "2026-09-16",
+   "items": [
+    {
+     "text": "Individuelles Setup",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.14.0",
+   "date": "2026-09-16",
+   "items": [
+    {
+     "text": "Allow language selection for local date and time display",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.13.1",
+   "date": "2026-09-16",
+   "items": [
+    {
+     "text": "Installer: warn that the first steps are quiet and take a few minutes",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.13.0",
+   "date": "2026-09-15",
+   "items": [
+    {
+     "text": "Added icons",
+     "issues": []
+    },
+    {
+     "text": "Shuffle as default",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.12.0",
+   "date": "2026-09-14",
+   "items": [
+    {
+     "text": "Removed UI Date Fix",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.10.0",
+   "date": "2026-09-13",
+   "items": [
+    {
+     "text": "Deletion Process",
+     "issues": []
+    },
+    {
+     "text": "Redesign Settings Page",
+     "issues": []
+    },
+    {
+     "text": "Code Review",
+     "issues": []
+    },
+    {
+     "text": "Added SyncThing",
+     "issues": []
+    },
+    {
+     "text": "Missing elements added",
+     "issues": []
+    },
+    {
+     "text": "Added Shutdown Button",
+     "issues": []
+    },
+    {
+     "text": "Display on fix",
+     "issues": []
+    },
+    {
+     "text": "Playback Pause when display goes dark",
+     "issues": []
+    },
+    {
+     "text": "Image Fix",
+     "issues": []
+    },
+    {
+     "text": "Checks for very large files",
+     "issues": []
+    },
+    {
+     "text": "Network speed integrated",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.8.1",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Video update",
+     "issues": []
+    },
+    {
+     "text": "Caption Fading",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.8.0",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "UI enlarged",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.6.0",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Full settings in browser",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.4.0",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Settings Polishing",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.3.0",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Matting fixes",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.2.4",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Samba Fix 2",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.2.3",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Install questions fixed",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.2.1",
+   "date": "2026-09-12",
+   "items": [
+    {
+     "text": "Initial commit",
+     "issues": []
+    }
+   ]
+  }
+ ]
+}

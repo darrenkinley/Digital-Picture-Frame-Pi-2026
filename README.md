@@ -57,7 +57,8 @@ traceback.
 **New photos appear within seconds**, not at the next timed walk, and what is
 shown can be filtered by folder, tag, place and date from the web UI or from
 Home Assistant. Deletions are journalled, so you can see what was removed and
-put it back.
+put it back. The Library can find files that exist more than once and move the
+extra copies to the same Removed list.
 
 **And it is tested.** 1 540 lines of tests across 14 files, against three small
 test files in the original — the unglamorous part that decides whether a change
@@ -165,7 +166,12 @@ the Pi and nothing to rebuild when Mesa updates.
   missing it for hours. picframe3 checks that it can still reach the router,
   reports outages, and mends the link itself: reconnect first, restart
   NetworkManager only if that was not enough, never more than once in half an
-  hour, and never a reboot
+  hour. A frame that still sees its own Wi-Fi but cannot join it for an hour
+  restarts itself, which is the only thing that helps a Wi-Fi driver left hanging
+  after the router changed channel for radar; a router that is switched off,
+  at night or in a power cut, is waited out. Setup also turns Wi-Fi power
+  saving off, a common reason for links that drop without a word, and keeps the
+  journal across restarts, so the next outage can be explained
 - **Settings you can find** — the settings page opens on the jobs someone
   actually comes to do (*how fast pictures change*, *when the screen turns
   off*), each card saying what the frame is doing now and holding only the
@@ -250,9 +256,9 @@ image file, which is also how the renderer is tested in CI.
 
 ## Licence
 
-MIT, as `picframe` is. The web interface sets its type in Archivo, carried in
-`src/picframe3/web/fonts/` under the SIL Open Font License 1.1 (`OFL.txt` sits
-beside it) so that the page needs nothing from the outside world.
+MIT, as `picframe` is. The web interface sets its type in Inter, carried in
+`src/picframe3/web/fonts/` under the SIL Open Font License 1.1 (`OFL-Inter.txt`
+sits beside it) so that the page needs nothing from the outside world.
 
 The design owes a great deal to Helge Erbe, Paddy Gaunt and Jeff Godfrey, whose
 work established what a good Pi picture frame does.
