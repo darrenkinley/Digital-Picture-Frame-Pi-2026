@@ -65,6 +65,12 @@ def setup_logging(level: str = "INFO", file: str = "", journald: bool = True) ->
             "%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
         root.addHandler(rotating)
 
+    # And the last lines in memory, for "Show log" on the settings page where
+    # the journal cannot be read.
+    from .logbook import memory
+
+    root.addHandler(memory)
+
     for noisy in ("PIL", "uvicorn", "uvicorn.error", "asyncio", "aiomqtt"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
@@ -558,6 +564,9 @@ def cmd_doctor(args) -> int:
 
     check("fonts", textstyle.font_available(), "",
           "sudo apt install fonts-dejavu-core")
+    check("fonts for CJK, Thai and Indic captions", bool(textstyle.fallback_paths()),
+          "none installed: those scripts would show as empty boxes",
+          "sudo apt install fonts-noto-core fonts-noto-cjk")
 
     # -- library
     for folder in config.library.picture_folders:

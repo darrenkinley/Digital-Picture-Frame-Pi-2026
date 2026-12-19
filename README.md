@@ -82,7 +82,7 @@ Everything below follows from that one dependency:
 | Idle cost | redraws at `fps` forever | **zero frames** while a still picture is up |
 | Colour | blends in sRGB (fades darken in the middle) | blends in **linear light**, encodes once |
 | Video | spawns VLC in its own window | GStreamer frames drawn by the same renderer |
-| Text | pi3d `FixedString`, Latin only | Pillow + libraqm: shaping for Arabic, Hebrew, Indic |
+| Text | pi3d `FixedString`, Latin only | Pillow + libraqm: shaping for Arabic, Hebrew, Indic; Noto fallback fonts for CJK, Thai, Indic |
 | Index | SQLite, `LIKE` filters | SQLite **WAL + FTS5**, normalised tags |
 | New photos | picked up on the next timed walk | **inotify**, within seconds |
 | Display power | `vcgencmd` / `xset` / `wlr-randr`, depending | DRM **DPMS**, one path everywhere |
@@ -234,6 +234,7 @@ image file, which is also how the renderer is tested in CI.
 
 ## Documentation
 
+- [CHANGELOG.md](CHANGELOG.md) — what changed in each version
 - [docs/INSTALL.md](docs/INSTALL.md) — step-by-step installation on a Pi
 - [docs/CONFIG.md](docs/CONFIG.md) — every setting, with defaults
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the pieces fit together
