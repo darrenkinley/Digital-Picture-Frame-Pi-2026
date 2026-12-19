@@ -105,7 +105,7 @@ sudo apt update
 sudo apt install -y --no-install-recommends \
   python3-venv python3-dev gcc \
   libegl1 libgles2 libgbm1 libdrm2 \
-  fonts-dejavu-core libraqm0 \
+  fonts-dejavu-core libraqm0 fonts-noto-core fonts-noto-cjk \
   python3-gi gir1.2-gst-plugins-base-1.0 \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
 
@@ -279,6 +279,10 @@ by itself on power.
 systemctl status picframe3@pi          # is it happy?
 journalctl -u picframe3@pi -f          # what is it doing?
 ```
+
+Without SSH: **Settings → Logging → Show log** shows the latest lines in the
+browser, with a button to copy them for a bug report. Passwords, mail addresses
+and coordinates are taken out; file and folder names are not.
 
 Open **`http://frame.local:9000/`** on your phone:
 

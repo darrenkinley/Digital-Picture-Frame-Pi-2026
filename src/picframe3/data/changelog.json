@@ -2,6 +2,64 @@
  "repo": "https://github.com/sapnho/Digital-Picture-Frame-Pi-2026",
  "versions": [
   {
+   "version": "3.39.0",
+   "date": "2026-12-17",
+   "items": [
+    {
+     "text": "Captions in Chinese, Japanese, Korean, Thai and Indic scripts show real letters instead of empty boxes",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.38.0",
+   "date": "2026-12-17",
+   "items": [
+    {
+     "text": "Show log in Settings, under Logging, with a button to copy it for a bug report (#28)",
+     "issues": [
+      28
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.37.2",
+   "date": "2026-12-17",
+   "items": [
+    {
+     "text": "The \"Saved to the config file\" message goes away by itself and never shows next to \"Waiting to be saved\"",
+     "issues": []
+    }
+   ]
+  },
+  {
+   "version": "3.37.1",
+   "date": "2026-12-17",
+   "items": [
+    {
+     "text": "Fix import order in health.py so CI passes",
+     "issues": []
+    },
+    {
+     "text": "README links to the changelog (#28)",
+     "issues": [
+      28
+     ]
+    }
+   ]
+  },
+  {
+   "version": "3.37.0",
+   "date": "2026-12-17",
+   "items": [
+    {
+     "text": "The Settings page shows the Raspberry Pi's serial number, with click to copy",
+     "issues": []
+    }
+   ]
+  },
+  {
    "version": "3.36.0",
    "date": "2026-12-16",
    "items": [

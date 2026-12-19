@@ -702,6 +702,17 @@ class Config:
 _original_time_locale: str | None = None
 
 
+def _set_han_region(name: str) -> None:
+    """The frame's language also decides which Noto CJK region draws Han text
+    that has no kana or Hangul to say what it is (a Chinese caption must not
+    come out in Japanese letter shapes).  Not being able to is never an error."""
+    try:
+        from .gfx import textstyle
+        textstyle.set_han_region(name)
+    except Exception:  # noqa: BLE001 - Pillow missing, say; the caption still draws
+        _log.debug("could not set the CJK region for %r", name, exc_info=True)
+
+
 def set_time_locale(name: str) -> bool:
     """Make ``%B``, ``%b`` and ``%A`` come out in the owner's language.
 
@@ -717,6 +728,7 @@ def set_time_locale(name: str) -> bool:
     with no explanation -- ``doctor`` reports it too.
     """
     global _original_time_locale
+    _set_han_region(name)
     import locale as locale_module
 
     if not name:

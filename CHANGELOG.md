@@ -2,6 +2,27 @@
 
 Generated from the commit messages by `tools/gen_changelog.py`. Do not edit by hand.
 
+## 3.39.0 (2026-12-17)
+
+- Captions in Chinese, Japanese, Korean, Thai and Indic scripts show real letters instead of empty boxes
+
+## 3.38.0 (2026-12-17)
+
+- Show log in Settings, under Logging, with a button to copy it for a bug report ([#28](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/28))
+
+## 3.37.2 (2026-12-17)
+
+- The "Saved to the config file" message goes away by itself and never shows next to "Waiting to be saved"
+
+## 3.37.1 (2026-12-17)
+
+- Fix import order in health.py so CI passes
+- README links to the changelog ([#28](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/28))
+
+## 3.37.0 (2026-12-17)
+
+- The Settings page shows the Raspberry Pi's serial number, with click to copy
+
 ## 3.36.0 (2026-12-16)
 
 - Find duplicate files in the Library and move the extra copies to the Removed list ([#31](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026/issues/31))
