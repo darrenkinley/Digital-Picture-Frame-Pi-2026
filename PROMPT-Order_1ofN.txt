@@ -1,0 +1,195 @@
+PROMPT: The "1_of_N" picture order (fork feature +darren3)
+=================================================================
+
+You are working in a git clone of picframe3, Wolfgang Männel's digital picture
+frame (https://github.com/sapnho/Digital-Picture-Frame-Pi-2026), checked out at
+his latest release, with the earlier fork features already applied. Add the
+feature described below. His code keeps changing, so don't assume any file,
+function or line is where these notes say it was: find the equivalent in the
+current code and fit the feature into it. Where his design has moved on,
+follow his design.
+
+Order of the fork's features. Apply them one per run, in this order, each as
+its own commit:
+  1. README_my-changes   (+darren1)
+  2. Per-directory-configs (+darren2)
+  3. Order_1ofN          (+darren3)   <- this prompt
+  4. HTML-lite           (+darren4)
+  5. directory-aliases   (+darren5)
+This feature works best with Per-directory-configs (a folder's config.yaml can
+ask for 1_of_N). Check whether src/picframe3/folder_config.py, or whatever
+that feature's module ended up being called, exists. If it does, do the parts
+marked [PER-DIR]. If it doesn't, skip them.
+
+
+REFERENCE IMPLEMENTATION
+------------------------
+The feature already exists in Darren's fork, written against older versions.
+Read it to understand the intent and the edge cases, then write it fresh for
+the current code. Don't cherry-pick: the surrounding code has changed.
+
+  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
+  git fetch darren
+  git show e4775920679c02c3c8ba60ed078a6da6f17863a4   # 1_of_N and 1_of_N_repeat
+  git show 61f25ef515e9ac6bd51a3d3f4c637446b762bc9c   # 1_of_N_then_stop
+  git show darren/my-changes:tests/test_one_of_n.py
+
+The latest copy of the whole fork is the branch darren/my-changes. It has the
+settings drawn on upstream's card-based settings page from 3.33.0 onward (see
+merge commit 454012b95a9f15949997086e2994a28b8e2f3d4c: "The two 1_of_N switches
+are two cards rather than one box"). It also has the other features mixed in.
+
+
+WHAT THE FEATURE DOES
+---------------------
+A new playlist order, slideshow.order: 1_of_N. The pictures and videos are
+sorted by folder and file name (case-insensitive, then full path). One is
+picked at random from the first N, then one from the next N, and so on to the
+end of the list. N = 1 shows every picture in sorted order.
+
+1. Settings (section slideshow)
+   - order: 1_of_N, added to upstream's list of order modes. Upstream's
+     list of modes should be the single source wherever orders are listed (the
+     MQTT/Home Assistant select entity, the settings menu, validation,
+     docs/MIGRATION.md's sort_cols row). The menu label is "1 of N". The value
+     "1 of N" typed by hand is accepted as 1_of_N.
+   - 1_of_N: integer, default 1, minimum 1. Label "1 of N". A new value starts
+     the list again from the top.
+   - 1_of_N_repeat: boolean, default false. Label "Repeat 1 of N". What
+     happens at the end of the list:
+       on  -> start again from the top, with new random picks.
+       off -> the selected folder (library.subfolder), the order and all the
+              1_of_N settings go back to what the main config file says
+              (dropping anything changed on the page since), and the frame
+              carries on with that. If the main file itself says 1_of_N,
+              that means starting again.
+   - 1_of_N_then_stop: boolean, default false. Label "1 of N then stop". At
+     the end of the list the screen fades to black and stays black, also
+     after a restart. The frame keeps running, so the web page, MQTT/Home
+     Assistant and the rest still work. The stop ends when another folder,
+     filter or order is selected, or the same folder is selected again, or
+     Next is pressed (which shows the same list again from the top). Showing
+     one picture by hand (from the library) while stopped shows that one
+     picture, then black again. Going back (Previous) from black shows the
+     last picture again. If both switches are on, then_stop wins.
+   - The names start with a digit, which Python doesn't allow as an attribute.
+     Keep the names exactly 1_of_N, 1_of_N_repeat and 1_of_N_then_stop in the
+     YAML file, on the page, in dotted keys (slideshow.1_of_N), in MQTT and in
+     the docs. Internally map them to attributes (one_of_n, one_of_n_repeat,
+     one_of_n_then_stop) in one place in config.py, used by loading, saving
+     (as_dict), get, set and type hints.
+
+2. How the picks work
+   - Use a deterministic "lot" per picture per pass instead of random.choice:
+     a hash of (a random id for this pass, file id), highest wins. Refreshing
+     the list in the middle of a pass (library rescan, new or deleted files)
+     must not change which pictures are next or bring back the ones already
+     dealt with. Only the part of the list still to come is divided up again.
+   - A picture chosen by hand (shown from the library) is an extra. It doesn't
+     move the pass forward.
+   - Portrait pairs: in 1_of_N only the very next pick may be paired. Nothing
+     is pulled forward from later in the list, because the order is the point.
+   - peek() (used for prefetch) returns the next pick, or nothing at the end
+     of the pass.
+   - The playlist size reported for 1_of_N is the number of pictures
+     selected, not the number of picks.
+   - Persist the position: after a restart the pass carries on after the
+     pictures already dealt with, if it's still the same N and the same
+     filters. Store how far through the sorted list the pass has got, plus the
+     id of the last picture dealt with (to survive files being added or
+     removed), and whether it had stopped.
+   - Like upstream's "remember the order last picked" behavior, remember the
+     three 1_of_N values last set on the running frame across a restart. A
+     value edited into the main file by hand wins, using the same
+     "configured vs remembered" pattern upstream uses for the order. A reload
+     keeps the running values unless the file's values changed.
+
+3. The settings page
+   - The three settings sit on the same card or job as the order (Pacing
+     today), right after it.
+   - They're greyed out unless the order is 1_of_N. Add a generic "only
+     meaningful when <other key> is <value>" hint to the schema (only_with in
+     the reference) and have the page honor it. Upstream may have grown
+     something similar by now; use it if so.
+   - Repeat and then-stop are mutually exclusive switches: ticking one clears
+     the other. Add a generic "instead_of" hint to the schema and have the page
+     honor it. Draw them next to each other, as two cards side by side on the
+     current page.
+   - The card summary shows the order as "1 of every N, repeating", "1 of
+     every N, once" or "1 of every N, then stop".
+   - The published state includes stopped: true while the screen is black
+     because of then_stop.
+
+4. [PER-DIR] Per folder
+   - slideshow.1_of_N, 1_of_N_repeat and 1_of_N_then_stop follow the selected
+     folder together with slideshow.order (add them to that feature's set of
+     order keys). They don't follow the picture on screen. A folder's
+     config.yaml can therefore say "this folder plays 1 of 5, then stops".
+   - When the pass ends without repeat, also drop any page edits to those
+     keys held for folder files, then re-read the selected folder's settings.
+   - In the docs paragraph about slideshow.order following the selected
+     folder, say that the 1_of_N settings follow it too.
+
+
+HOW TO FIT IT IN
+----------------
+- Most of the work is in the playlist module (library/playlist.py today).
+  Keep the 1_of_N logic in clearly separated methods there.
+- The end-of-pass "go back to the main config" logic needs the frame. Give the
+  playlist an on_finished callback that the frame sets.
+- The black screen: when the playlist returns nothing because it stopped, the
+  slideshow controller shows a black slide (fade), hides the info overlay,
+  publishes state, and checks again about once a second. Asking costs nothing
+  while stopped. It must not show upstream's "no pictures" placeholder.
+  Selecting something (a filter change, the order setting, the same folder
+  again, Next) calls a start_again() that only acts if the playlist had
+  stopped.
+
+
+TESTS
+-----
+Add tests/test_one_of_n.py, using upstream's current fixtures. Cover at least:
+- one from every N, in order; 1 of 1 is everything in order
+- peek is what comes next
+- a changed library doesn't bring back what was dealt with
+- a picture chosen by hand is an extra
+- it carries on after a restart
+- changing N or the folder starts at the top
+- portrait pairs stay in order (same-folder pairing on and off)
+- the names in the file (1_of_N and friends load, save and round-trip)
+- the settings card has them below the order, with only_with and instead_of
+- without repeat the main configuration comes back; with repeat it goes round
+  again; when the main file itself says 1_of_N it starts again
+- [PER-DIR] a folder can ask for it; a restart and a reload keep it
+- the slideshow goes through the end
+- then_stop ends the list and wins over repeat; what ends the stop; looking at
+  one picture while stopped; the frame goes black and comes back; the black
+  screen really is black (pixels); [PER-DIR] a folder can ask to stop; the
+  stop survives a restart of the frame
+
+
+DOCS
+----
+docs/CONFIG.md is generated by tools/gen_config_docs.py from uischema's notes,
+and upstream's CI fails if it is out of date. Write the NOTES text for each
+new setting (wording as in "What the feature does" above) and extend the note
+for slideshow.order to mention 1_of_N and that the next three settings belong
+to it. Then run `python tools/gen_config_docs.py` and commit the regenerated
+docs/CONFIG.md and config/picframe3.example.yaml. Add 1_of_N to the sort_cols
+row in docs/MIGRATION.md.
+
+
+VERSION AND COMMIT
+------------------
+- Set the version to <upstream version>+darren3 (for example 3.39.0+darren3)
+  in both pyproject.toml and src/picframe3/__init__.py. The +darrenN number
+  counts the fork's features and never goes up for an upstream release.
+- Before you finish:
+  * `ruff check src tests` passes
+  * `python tools/gen_config_docs.py` leaves no diff
+  * `pytest -q` passes. If some tests fail, run the same tests on the commit
+    before yours (git worktree, with PYTHONPATH pointing at its src). Any
+    failure that also happens there isn't yours. Report it, don't "fix" it.
+- Commit as one commit: "Add the 1_of_N picture order, with repeat and then
+  stop (+darren3)", with a body that summarizes the behavior and anything you
+  had to do differently from the reference because upstream had changed.

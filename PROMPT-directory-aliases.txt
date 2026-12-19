@@ -1,0 +1,153 @@
+PROMPT: Folder aliases, short names for long folders (fork feature +darren5)
+=================================================================
+
+You are working in a git clone of picframe3, Wolfgang Männel's digital picture
+frame (https://github.com/sapnho/Digital-Picture-Frame-Pi-2026), checked out at
+his latest release, with the earlier fork features already applied. Add the
+feature described below. His code keeps changing, so don't assume any file,
+function, route or line is where these notes say it was: find the equivalent
+in the current code and fit the feature into it. Where his design has moved
+on, follow his design.
+
+Order of the fork's features. Apply them one per run, in this order, each as
+its own commit:
+  1. README_my-changes   (+darren1)
+  2. Per-directory-configs (+darren2)
+  3. Order_1ofN          (+darren3)
+  4. HTML-lite           (+darren4)
+  5. directory-aliases   (+darren5)   <- this prompt
+This feature doesn't need the others. If the lite page
+(src/picframe3/lite/ and the /lite/ route) exists, also do the part marked
+[LITE].
+
+
+REFERENCE IMPLEMENTATION
+------------------------
+The feature already exists in Darren's fork, written against older versions.
+Read it to understand the intent, then write it fresh for the current code.
+
+  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
+  git fetch darren
+  git show 819f577598acc7d3600071bcdca349b0e735f3af   # the feature, on 3.29.0
+  git show darren/my-changes:tests/test_folder_aliases.py
+
+On darren/my-changes the full-page parts were adapted twice: to upstream's
+3.31.0 restyle (merge commit 56659cd13a4e83f687feb04472c3ee87db2bfdda) and to
+the 3.33.0 settings-page rebuild (merge commit
+454012b95a9f15949997086e2994a28b8e2f3d4c: "fields are drawn through addField,
+alias menu above the subfolder"). Look for aliasPicker, aliasEditor and
+wireAliasEditor in darren/my-changes:src/picframe3/web/app.js.
+
+
+WHAT THE FEATURE DOES
+---------------------
+Some picture folders have long names ("2024/20241102 - Maui"). An alias is a
+short name ("Maui") for a folder. Picking the alias selects that folder, as
+if it had been typed into "Show only this subfolder".
+
+1. The setting
+   - library.folder_aliases: a mapping of name -> folder, default empty.
+     Label "Folder aliases". Example in YAML:
+         library:
+           folder_aliases:
+             Maui: 2024/20241102 - Maui
+             Italy: /home/pi/Pictures/2024/Italy
+   - The folder may be written from the picture root down, or in full. Either
+     way it comes out in one form, the way upstream's folder list writes
+     folders (relative to the picture root), so that picking an alias and
+     picking the folder itself select exactly the same thing. Keep the full
+     path too, because the settings page's own folder list may use it.
+   - A blank name or blank folder ("half an alias") is not offered.
+   - Sorted by name, case-insensitively, everywhere they are listed.
+   - Live: takes effect at once, with no restart (add it to upstream's set of
+     live keys).
+   - Which alias is "selected" is never stored. The menus always show the
+     alias whose folder matches the folder filter now in force, so the two
+     can never disagree. When no alias matches, the menu says
+     "(no alias for this folder)". With no folder selected it says
+     "Choose an alias…".
+   - Note text (it ends up in docs/CONFIG.md): "Short names for folders with
+     long ones, offered in a menu above “Show only this subfolder”. Each is a
+     name and a folder, written from the picture folder down
+     (`2024/20241102 - Maui`) or in full."
+
+2. The API
+   - Upstream's filters endpoint (GET /api/filters today) also returns
+     "aliases": a list of {name, folder, path, count}. folder is what to send
+     back to the filters endpoint to select it, path is the full path, and
+     count is how many pictures selecting it would show. Count with the same
+     folder matching that upstream's folder filter uses (since 3.29.1 a folder
+     means that folder and the ones below it, not any path containing the
+     text). A count of 0 is how a folder that has since been renamed or
+     deleted gives itself away. Compute it off the event loop, as upstream
+     does for its other library queries.
+   - The settings schema gets the same alias list as an extra option, plus the
+     folder names (relative) for the editor's suggestions.
+   - docs/API.md: one or two sentences documenting the aliases in the filters
+     answer.
+
+3. The full settings page
+   - A "Folder alias" menu directly above "Show only this subfolder", wherever
+     upstream draws that setting (the Library card/page today). Each entry is
+     "<name> (<count>)". Picking one fills in the subfolder box and applies it,
+     exactly as typing the folder would. Next to the menu, an "Add or change
+     aliases" link jumps to the editor.
+   - With no aliases, the menu is disabled and says "No aliases yet", and the
+     link is still there.
+   - An editor for library.folder_aliases in the Library settings: one row per
+     alias (name, and folder with suggestions from the folder list), sorted by
+     name, a remove button per row, and an "Add an alias" button. It saves the
+     whole mapping through upstream's normal set-setting path. Two aliases
+     with the same name are refused, with a message, and nothing is saved.
+     After a change it reports "library.folder_aliases = N aliases" the way
+     upstream reports other changes, or an error if the frame didn't take
+     them.
+   - Draw both through upstream's own field-drawing helpers (for example a new
+     widget kind "aliases"), so they pick up its look and behavior.
+
+4. [LITE] The lite page
+   - A "Folder alias" select above "Folder", shown only when aliases are
+     defined. Entries "<name> (<count>)", with the same "which one matches the
+     current folder" rule and the same disabled hint option. Picking one sends
+     its folder to the filters endpoint. Update both the packaged copy
+     (src/picframe3/lite/) and, if it exists, the live copy in
+     ~/.config/picframe3/lite/ ONLY IF the live one is still identical to the
+     packaged one before your change. Otherwise tell the owner what to add to
+     their edited copy.
+
+
+TESTS
+-----
+Add tests/test_folder_aliases.py with upstream's current fixtures. Cover:
+- however it's typed (relative, full, with trailing slash, with ~), the folder
+  comes out one way
+- half an alias is not offered
+- aliases survive saving and loading the config file
+- the settings page gets an editor for it, and it needs no restart
+- the menu says how many pictures each would show (and 0 for a missing folder)
+- both pages are told (filters API and schema), and picking one selects the
+  folder
+
+
+DOCS
+----
+docs/CONFIG.md is generated by tools/gen_config_docs.py, and upstream's CI
+fails if it's out of date. After adding the note, run
+`python tools/gen_config_docs.py` and commit the regenerated docs/CONFIG.md and
+config/picframe3.example.yaml.
+
+
+VERSION AND COMMIT
+------------------
+- Set the version to <upstream version>+darren5 (for example 3.39.0+darren5)
+  in both pyproject.toml and src/picframe3/__init__.py. The +darrenN number
+  counts the fork's features and never goes up for an upstream release.
+- Before you finish:
+  * `ruff check src tests` passes
+  * `python tools/gen_config_docs.py` leaves no diff
+  * `pytest -q` passes. If some tests fail, run the same tests on the commit
+    before yours (git worktree, with PYTHONPATH pointing at its src). Any
+    failure that also happens there isn't yours. Report it, don't "fix" it.
+- Commit as one commit: "Add folder aliases: short names for long folders
+  (+darren5)", with a body that summarizes the behavior and anything you had
+  to do differently from the reference because upstream had changed.
