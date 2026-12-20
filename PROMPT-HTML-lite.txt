@@ -1,0 +1,168 @@
+PROMPT: The lite web page for phones (fork feature +darren4)
+=================================================================
+
+You are working in a git clone of picframe3, Wolfgang Männel's digital picture
+frame (https://github.com/sapnho/Digital-Picture-Frame-Pi-2026), checked out at
+his latest release, with the earlier fork features already applied. Add the
+feature described below. His code keeps changing, so don't assume any file,
+function, route or line is where these notes say it was: find the equivalent
+in the current code and fit the feature into it. Where his design has moved
+on, follow his design.
+
+Order of the fork's features. Apply them one per run, in this order, each as
+its own commit:
+  1. README_my-changes   (+darren1)
+  2. Per-directory-configs (+darren2)
+  3. Order_1ofN          (+darren3)
+  4. HTML-lite           (+darren4)   <- this prompt
+  5. directory-aliases   (+darren5)
+This feature doesn't need the others. Where it shows something they add (the
+"Set by <file>" hint from Per-directory-configs, and the only_with/instead_of
+hints from Order_1ofN), make it work when they're there and harmless when
+they're not.
+
+
+REFERENCE IMPLEMENTATION
+------------------------
+The feature already exists in Darren's fork, written against older versions.
+Read it to understand the intent, then fit it to the current code.
+
+  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
+  git fetch darren
+  git show f1e84893c55ffc2793c7de930fd90593b58f4fb4   # server side, page, tests
+  git show b257438bfec95efcee43c3eb34be24b54477db02   # caption button, Shutdown
+  git show darren/my-changes:src/picframe3/lite/index.html
+  git show darren/my-changes:src/picframe3/lite/app.js
+  git show darren/my-changes:src/picframe3/lite/style.css
+  git show darren/my-changes:tests/test_lite_page.py
+
+The page files (index.html, app.js, style.css) are plain HTML/JS/CSS with no
+build step. Start from the latest copies on darren/my-changes. Leave out the
+"Folder alias" menu for now (the directory-aliases prompt adds it). Then check
+every API call they make against upstream's current API (docs/API.md and the
+HTTP server code), because endpoints, actions and state fields may have been
+renamed.
+
+
+WHAT THE FEATURE DOES
+---------------------
+A second, much simpler web page for phones, which the owner can edit by hand
+without reinstalling or restarting anything.
+
+1. Where it lives and how it's served
+   - The live page is in ~/.config/picframe3/lite/ (index.html, app.js,
+     style.css), in the owner's home, not in the package. Editing it takes
+     effect on the next page load, and an update or reinstall leaves it alone.
+   - It is served at /lite/ (with html=True, so /lite/ gives index.html). It is
+     read from disk on every request, with no-cache like upstream's main page.
+     The folder may appear, change or disappear while the frame runs. A
+     missing folder or file is a 404, never a 500, and the folder must not
+     lead out of itself (no path traversal: /lite/../config.yaml and encoded
+     variants give 404).
+   - Mount /lite before upstream's catch-all "/" static mount, or "/" will
+     answer for it.
+   - A copy of the page is kept in the package at src/picframe3/lite/ as the
+     reference and starting point. The frame does not serve that copy. The
+     installer (packaging/install.sh) copies it to ~/.config/picframe3/lite/
+     only if that folder does not exist yet, so the owner's edits are never
+     overwritten. If upstream's installer has changed shape, put this step
+     where it creates the config folder. Make sure the package includes the
+     files (check pyproject's package-data / hatch include rules).
+
+2. Phones get it automatically
+   - A request for the bare address "/" from a phone is redirected (302,
+     Cache-Control: no-store) to /lite/, but only if
+     ~/.config/picframe3/lite/index.html exists. Deleting the lite page brings
+     the full page back on the next visit.
+   - A phone is a User-Agent containing "Mobi" and not "iPad". Tablets and
+     "request desktop site" get the full page.
+   - /index.html is always the full interface on every device, so the lite
+     page can link to it ("All settings") without being sent back.
+
+3. What the page has, top to bottom
+   - Header: "Picture Frame" (or the frame's hostname, if upstream's full page
+     shows it; it does since 3.35.2) and a status: Connecting… / Playing /
+     Paused / Screen is off.
+   - The picture on the frame, as upstream's thumbnail of the current picture
+     (cache-busted by its mtime), with "No picture yet" when there is none.
+     Below it the title and a line of details.
+   - Buttons: Previous, Pause/Resume (the main button), Next. They send
+     upstream's command actions.
+   - Folder: a select with "All folders" plus each folder with its picture
+     count, from upstream's filters API. Choosing one sets the folder filter.
+     If the folder selected now isn't in the list, it is still shown.
+   - Brightness: a slider (5 to 100%) with its value. It sends on release, and
+     doesn't jump around under the finger while state updates arrive.
+   - Four buttons in two columns:
+       Show caption / Hide caption   |  Screen off / Screen on
+       Restart                       |  Shutdown
+     Caption toggles the info overlay, following the state. Restart asks for
+     confirmation (mentioning saving when there are unsaved changes), saves
+     and restarts (restart?save=true or its current equivalent), then waits
+     for the health endpoint for up to two minutes and reloads. Shutdown asks
+     for confirmation, saves, powers off and says "Powering off. Wait for the
+     screen to go dark before pulling the plug." It is hidden when the state
+     says the frame can't shut down. Use upstream's server answer text on
+     failure.
+   - An error line for commands the frame refused.
+   - A "Pacing" card that opens a sheet (a <dialog>) with the settings of
+     upstream's pacing job, read from the settings schema's jobs (the card
+     shows the job's kicker, title and one-line state). The sheet draws each
+     field simply: select, checkbox, int/number, text/csv/datalist. It honors
+     only_with (grey out) and instead_of (ticking one clears the other) when
+     the schema has them, and shows a field's folder_file hint when present.
+     A change is sent at once with upstream's set-setting command. If
+     upstream renames or splits the pacing job, use the job that holds
+     interval/transition/order.
+   - A link "All settings" to /index.html.
+   - It follows the frame live through upstream's event stream (SSE
+     /api/events today). It disconnects while the tab is hidden, reconnects
+     when it is visible again, and retries with a delay when the connection
+     drops. After a shutdown, when the frame is reachable again, it reloads.
+   - It looks like the frame's own page: light and dark following the system,
+     large touch targets, works on a narrow phone with no horizontal
+     scrolling. Reuse upstream's favicon and apple-touch-icon.
+   - Comment the files plainly so the owner can edit them: a button needs only
+     data-action="<action>" in index.html, and the action names are listed in
+     docs/API.md.
+
+
+TESTS
+-----
+Add tests/test_lite_page.py with upstream's HTTP test client fixtures. Point
+the lite folder at a temporary directory, for example by monkeypatching the
+module constant. Cover:
+- a phone (several real User-Agents: iPhone Safari, Android Chrome) asking for
+  "/" is redirected to /lite/, with no-store
+- everything else (desktop browsers, iPad, Android tablet without "Mobi") gets
+  the full page
+- either page can be asked for by name (/index.html, /lite/)
+- without a lite page a phone gets the full one
+- an edit to the lite page shows on the next load
+- the lite folder doesn't lead out of itself
+- the packaged copy exists and references only API routes and actions that
+  exist (a cheap guard against upstream renames)
+
+
+DOCS
+----
+Add a short "Lite page for phones" section to docs/API.md, or wherever
+upstream documents the web interface. Say where the page lives, that phones
+are sent to it, that /index.html is always the full page, and how to start
+over by deleting ~/.config/picframe3/lite and re-running the installer.
+
+
+VERSION AND COMMIT
+------------------
+- Set the version to <upstream version>+darren4 (for example 3.39.0+darren4)
+  in both pyproject.toml and src/picframe3/__init__.py. The +darrenN number
+  counts the fork's features and never goes up for an upstream release.
+- Before you finish:
+  * `ruff check src tests` passes
+  * `python tools/gen_config_docs.py` leaves no diff
+  * `pytest -q` passes. If some tests fail, run the same tests on the commit
+    before yours (git worktree, with PYTHONPATH pointing at its src). Any
+    failure that also happens there isn't yours. Report it, don't "fix" it.
+- Commit as one commit: "Add the lite web page, and send phones to it
+  (+darren4)", with a body that summarizes the behavior and anything you had
+  to change because upstream's API had moved.

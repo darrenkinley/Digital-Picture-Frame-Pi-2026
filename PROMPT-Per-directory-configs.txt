@@ -1,0 +1,245 @@
+PROMPT: Per-directory config.yaml files (fork feature +darren2)
+=================================================================
+
+You are working in a git clone of picframe3, Wolfgang Männel's digital picture
+frame (https://github.com/sapnho/Digital-Picture-Frame-Pi-2026), checked out at
+his latest release. Add the feature described below to his code as it is now.
+His code keeps changing, so don't assume any file, function or line is where
+these notes say it was: find the equivalent in the current code and fit the
+feature into it. Where his design has moved on, follow his design.
+
+Order of the fork's features. Apply them one per run, in this order, each as
+its own commit:
+  1. README_my-changes   (+darren1)
+  2. Per-directory-configs (+darren2)   <- this prompt
+  3. Order_1ofN          (+darren3)
+  4. HTML-lite           (+darren4)
+  5. directory-aliases   (+darren5)
+This feature does not need any of the others.
+
+
+REFERENCE IMPLEMENTATION
+------------------------
+The feature already exists in Darren's fork, written against older versions.
+Read it to understand the intent and the edge cases, then write it fresh for
+the current code. Don't cherry-pick or copy whole files: the surrounding code
+has changed.
+
+  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
+  git fetch darren
+  git show 0d48b99c290805db206a1c808e8ba70ddfcba1e8   # the feature, on 3.26.1
+  git show darren/my-changes:src/picframe3/folder_config.py
+  git show darren/my-changes:tests/test_folder_config.py
+
+The latest copy of the whole fork is the branch darren/my-changes. It has the
+feature adapted to upstream's settings page as rebuilt in 3.33.0 (see merge
+commit 454012b95a9f15949997086e2994a28b8e2f3d4c). It also has the other four
+features mixed in, so take only what belongs to this one.
+
+
+WHAT THE FEATURE DOES
+---------------------
+A folder of pictures can hold its own config.yaml that changes the settings
+for the pictures and videos in that folder and every folder below it.
+
+1. Layering
+   - The file has the same layout as the main ~/.config/picframe3/config.yaml
+     (same sections, same keys) and needs only the settings that differ.
+   - For the picture on screen: the main config applies first. Then the
+     config.yaml of each folder from the picture root down to the picture's own
+     folder is applied in turn. The deepest file that names a setting wins.
+   - A list (for example viewer.show_text) is replaced as a whole, not merged.
+   - Moving on to a picture in another folder undoes the folder's settings.
+   - With several picture roots, a folder belongs to the root it is inside.
+     A folder whose name merely starts with a root's name (/pics2 against
+     /pics) is not inside it.
+   - When two portraits are shown side by side, the first one's folder decides.
+
+2. What a folder's file may set
+   - Everything in the slideshow and viewer sections, plus display.brightness
+     and display.background.
+   - Except for settings that have one value for the whole frame. Today those
+     are slideshow.paused, slideshow.recent_days, slideshow.reshuffle_after,
+     slideshow.shuffle and viewer.no_files_img. Check upstream's current
+     settings for any new ones that only make sense frame-wide (anything that
+     shapes the whole playlist, or the empty-library screen) and add them.
+   - Every other section (mqtt, http, library, mail, network and so on) is
+     ignored in a folder's file. That makes it safe to start a folder's file as
+     a copy of the main one, and stops a file that arrived in a synced folder
+     from reconfiguring the Pi.
+   - An ignored key gets one warning in the log, and only if its value differs
+     from the main config. A copy of the main file is full of such keys at the
+     same values, and that's not worth a warning.
+   - Unknown sections or keys, wrong types, bad values and YAML errors each get
+     a warning and are skipped. A broken file never stops the frame or changes
+     anything else. Values go through the same conversion and checks as the
+     main config (upstream's set/coerce/vet path, and its path-setting checks).
+   - If the main config file itself lives inside a picture folder, it is not
+     read a second time as a folder file.
+
+3. slideshow.order is the exception
+   - The order decides how the whole playlist is built, so it can't change
+     from picture to picture. It follows the folder selected with the folder
+     filter (library.subfolder / "Show only this subfolder"), not the picture
+     on screen.
+   - Select 2024/Italy and the pictures play in the order its config.yaml, or
+     the nearest one above it, names. Clear the filter and the main order comes
+     back.
+   - With no folder selected and exactly one picture root, the config.yaml in
+     the root folder itself applies.
+   - The filter counts as a folder only when it is that folder's path from the
+     picture root down (or the full path) and the folder exists.
+   - An order picked on the web page while a folder's file decides the order
+     belongs to that folder, as in 5 below. The main order remembered across
+     restarts (upstream's "remember the order last picked" feature) stays the
+     main file's or the user's, never a folder's.
+   - On a restart with a folder selected, the playlist starts in that folder's
+     order, so it carries on where it stopped.
+
+4. Re-reading
+   - A folder's file is read again when it changes (check its mtime and size)
+     on the next picture. Cache what was read, so a mistake in a file gives one
+     warning, not one per picture.
+   - Reloading the configuration (upstream's reload action) also forgets the
+     cached folder files and reads them again.
+   - A picture prepared ahead of time (prefetch) with other settings than the
+     ones now in force must be prepared again, not shown as it was.
+
+5. The settings page and saving
+   - The settings show the values in force for the picture on screen.
+   - Each setting a folder's file decides is marked with
+     'Set by <file, from the picture root down>. A change here lasts until the
+     frame restarts; edit that file to keep it.' Show it on whatever upstream
+     uses for a setting today (a card in 3.33+). It's styled to stand out (red
+     in the current fork).
+   - A line above the settings says whose settings these are when folder files
+     apply: 'These are the settings for the picture on screen, in <folder>:
+     the main config.yaml, then <file>, then <file>.' It is hidden when no
+     folder file applies.
+   - When the picture changes and brings different settings, an open settings
+     page reloads its values. It never does so while somebody is typing in or
+     focused on a field (selects, text, numbers; checkboxes don't count). Keep
+     the scroll position. Use a counter in the published state that goes up
+     whenever the folder settings in force change, so the page knows when to
+     reload.
+   - Changing a value that a folder decides (from the page, MQTT, the MCP tool
+     or a key such as the clock toggle or brightness) changes it for that
+     folder only, in memory, until that file changes, the config is reloaded or
+     the frame restarts. It does not mark the main config unsaved.
+   - "Save to config file" writes only the main file. The frame never writes
+     into picture folders.
+   - The MCP set-setting tool, when the setting is decided by a folder file,
+     answers saved: false with a note that it changed only for the pictures
+     that file applies to, until a restart.
+   - The schema the settings page reads (/api/config/schema or its successor)
+     includes, for each setting, folder_file: the file that decides it, or null.
+   - The published state includes folder_settings: {folder, files, serial}.
+
+6. "Show only this subfolder" shows the truth
+   - After a restart the setting shows the folder actually selected (upstream
+     keeps the selected filter in the index), not an empty box.
+   - Choosing or clearing the folder from the page or the filter panel is
+     remembered across restarts, the same way upstream remembers the order: a
+     folder newly typed into the main config file by hand wins over the
+     remembered one; otherwise the remembered one stays. A reload keeps the
+     selected folder unless library.subfolder was edited in the file.
+   - Changing library.subfolder from settings applies it the same way the
+     filter panel does, so it's remembered the same way, and switches to that
+     folder's order if it has one.
+
+7. Locale
+   - A folder may set viewer.locale. Leaving that folder for one without it
+     puts back the locale that was in force before the frame first changed it.
+     Remember the original LC_TIME the first time you change it. Keep any
+     other work upstream does when the locale changes (since 3.39.0 it also
+     picks the CJK font region, via _set_han_region); it has to happen for a
+     folder's locale too.
+
+8. Portrait pairs per folder
+   - slideshow.portrait_pairs and slideshow.portrait_pairs_same_folder can be
+     set per folder. The playlist asks for the rules of each picture's folder
+     when deciding whether to pair (a callback from the frame). Two pictures
+     from different folders pair only when both folders allow pairing and
+     neither insists on same-folder pairs.
+
+
+HOW TO FIT IT IN
+----------------
+- Keep the feature in its own module (src/picframe3/folder_config.py in the
+  reference) and keep the changes to upstream's files as small as you can.
+  This feature will be re-applied to every new upstream release, so a small,
+  well-isolated footprint matters more than elegance.
+- The reference does this by making PicFrame.config a property: base_config is
+  the main file, and config is the view for the picture on screen (the base
+  itself when no folder file applies, otherwise a copy of the display,
+  slideshow and viewer sections with the folder values set, sharing every other
+  section). Everything that already reads frame.config then gets the folder
+  values for free. The slideshow calls a use_settings_for(group) hook when it
+  shows a slide. That hook applies to the renderer whatever changed:
+  transition, transition time and pool, background, brightness (if the display
+  is on), locale, overlay image and clock. Keep that approach unless upstream's
+  structure makes another one clearly simpler.
+- Anywhere upstream marks the config dirty after changing a setting, go through
+  one helper that sends the change to the folder or to the main config
+  (_keep_setting in the reference).
+- Saving, reloading and "the file's order/subfolder" bookkeeping must use the
+  main config (base_config), never the folder view.
+
+
+TESTS
+-----
+Add tests/test_folder_config.py, using upstream's current test fixtures and
+helpers (look at conftest.py and the existing tests). Cover at least:
+- the deepest file wins and the main one fills in the rest
+- a folder with a similar name is not inside
+- an edited or removed file is noticed
+- a copy of the whole main file is fine (no warnings for unchanged keys)
+- frame-wide settings and other sections are ignored, with a warning
+- a mistake in the file changes nothing (bad YAML, wrong top level, bad value,
+  unknown key)
+- settings follow the picture on screen
+- changes go to whoever decides the value (folder in memory, or main config)
+- a picture prefetched before its file changed is prepared again
+- the settings schema shows the folder's values and folder_file
+- portrait pairs can be switched on for one folder
+- the order follows the selected folder; a restart with a folder selected
+  starts in its order; an order edited in the file is used from the next
+  picture
+- which folder counts as selected (selected_folder)
+- the subfolder setting names the folder still selected after a restart;
+  clearing it lasts through a restart; a folder edited into the file wins;
+  a reload keeps the selected folder unless the file changed
+The reference test file has all of these. Adapt them to upstream's current
+fixtures.
+
+
+DOCS
+----
+- docs/CONFIG.md is generated by tools/gen_config_docs.py, and upstream's CI
+  fails if the generated docs differ from the committed ones. Add a section
+  "Settings for one folder of pictures" to the generator, near the top, after
+  the introduction. It explains the layering, gives a short YAML example (for
+  example ~/Pictures/2024/Italy/config.yaml setting slideshow.interval,
+  viewer.mat_style and viewer.show_text), lists the frame-wide exceptions
+  (generated from the code's set, not typed by hand), and explains the order
+  rule, re-reading and what the Settings tab and Save do. Then run
+  `python tools/gen_config_docs.py` and commit the regenerated docs/CONFIG.md
+  and config/picframe3.example.yaml.
+
+
+VERSION AND COMMIT
+------------------
+- Set the version to <upstream version>+darren2 (for example 3.39.0+darren2)
+  in both pyproject.toml and src/picframe3/__init__.py. The upstream part is
+  whatever his release is. The +darrenN number counts the fork's features and
+  never goes up for an upstream release.
+- Before you finish:
+  * `ruff check src tests` passes
+  * `python tools/gen_config_docs.py` leaves no diff
+  * `pytest -q` passes. If some tests fail, run the same tests on an untouched
+    copy of upstream (git worktree, with PYTHONPATH pointing at its src). Any
+    failure that also happens there isn't yours. Report it, don't "fix" it.
+- Commit as one commit: "Per-directory config.yaml files, and settings that
+  follow the picture (+darren2)", with a body that summarizes the behavior
+  above and anything you had to do differently from the reference because
+  upstream had changed.
