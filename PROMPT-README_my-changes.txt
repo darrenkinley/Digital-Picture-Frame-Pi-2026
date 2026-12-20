@@ -86,6 +86,9 @@ WHAT TO DO
       Note that if a prompt no longer fits because Wolfgang changed something
       big, Claude should say so and ask rather than guess, and the prompt file
       should then be updated and committed for next time.
+      Link to README-PROMPT.txt here ([README-PROMPT.txt](README-PROMPT.txt))
+      and say that it explains what the prompt files do, the order to apply
+      them in, and the commands for each step of a rebuild.
 
    d. "Remotes": the table of origin (darrenkinley/...) and upstream
       (sapnho/...). Keep the note that Wolfgang's repo is never affected, and
