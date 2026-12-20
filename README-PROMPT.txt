@@ -65,6 +65,11 @@ Apply them in this order. Features 3, 4 and 5 check whether the earlier ones
 are present and skip the parts that need them, but the full set is only
 tested in order.
 
+On my-changes the prompt files themselves were the last thing added, as
++darren6 (version 3.39.0+darren6). In a rebuild they come in with prompt 1
+instead, so there is no separate step for them, and a full rebuild ends at
++darren5.
+
 
 HOW TO APPLY THEM TO A NEW RELEASE OF WOLFGANG'S CODE
 -----------------------------------------------------
@@ -129,8 +134,8 @@ commit the updated file on the build branch. The next build then starts from
 the improved instructions.
 
 To change a feature, or add a new one, edit or add a PROMPT file the same
-way. A new feature gets the next number (+darren6) and goes at the end of the
-list, both here and in README_my-changes.md.
+way. A new feature goes at the end of the list, both here and in
+README_my-changes.md, and gets the next number after the last one used.
 
 
 WHERE THE ORIGINAL CODE IS
@@ -142,5 +147,6 @@ The prompts refer to commits in Darren's fork. They can be read with:
      git show <commit>
 
 The last merged version of all five features is the branch my-changes at
-3.39.0+darren5 (commit 5675e2b). Keep that branch on GitHub: the prompts use
-it as their reference.
+3.39.0+darren5 (commit 5675e2b). The branch then got the prompt files as
+3.39.0+darren6 (commit a54d92c), with no change to the program code. Keep
+that branch on GitHub: the prompts use it as their reference.

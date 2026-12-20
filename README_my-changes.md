@@ -13,8 +13,15 @@ My fork of Wolfgang's project has the following changes, to my liking;
   - directory aliases
   - HTML lite interface
   - README_my-changes.md
+  - README-PROMPT.txt and the PROMPT-*.txt files that rebuild the fork on a new release (+darren6)
 
 I am not a programmer so Claude Opus 5.5 is doing the work under my guidance and helping me to apply Wolfgang's updates.
+
+## Rebuilding the fork with the prompt files
+
+From 3.39.0 on, the fork is no longer kept up to date by merging each new release of Wolfgang's code into `my-changes`. Instead, it is rebuilt on a clean copy of his release, one feature at a time. Each feature has a `PROMPT-*.txt` file of instructions for Claude Code.
+
+[README-PROMPT.txt](README-PROMPT.txt) explains what the prompt files do, the order to apply them in, and the commands for each step of a rebuild. The sections below describe the older way, merging into `my-changes`.
 
 # Keeping a fork of Wolfgang's picframe3 up to date
 
