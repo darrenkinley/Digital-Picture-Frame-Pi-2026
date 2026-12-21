@@ -225,6 +225,8 @@ class LibraryConfig:
     scan_on_start: bool = True
     deleted_folder: str = "~/.local/share/picframe3/deleted"
     subfolder: str = ""                   # live filter, changeable at runtime
+    #: The Library page's two folder menus offer the aliases and nothing else.
+    use_only_folder_aliases: bool = False
     #: Short names for folders with long ones: {"Maui": "2024/20241102 - Maui"}.
     #: Only a way to fill in ``subfolder``; which alias is "selected" is never
     #: stored, so the two cannot disagree.

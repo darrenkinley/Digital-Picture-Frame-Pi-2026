@@ -59,6 +59,8 @@ without reinstalling or restarting anything.
      missing folder or file is a 404, never a 500, and the folder must not
      lead out of itself (no path traversal: /lite/../config.yaml and encoded
      variants give 404).
+   - /lite without the slash redirects (302) to /lite/. Beside upstream's "/"
+     mount this doesn't happen by itself: it needs a route of its own.
    - Mount /lite before upstream's catch-all "/" static mount, or "/" will
      answer for it.
    - A copy of the page is kept in the package at src/picframe3/lite/ as the
@@ -137,6 +139,7 @@ module constant. Cover:
 - everything else (desktop browsers, iPad, Android tablet without "Mobi") gets
   the full page
 - either page can be asked for by name (/index.html, /lite/)
+- /lite is redirected to /lite/
 - without a lite page a phone gets the full one
 - an edit to the lite page shows on the next load
 - the lite folder doesn't lead out of itself

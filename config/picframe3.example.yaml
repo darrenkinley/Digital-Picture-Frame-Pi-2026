@@ -299,6 +299,10 @@ library:
   # one of your folders, or type part of a name to catch every folder that
   # contains it. Empty shows everything.
   subfolder: ''
+  # Keep the folder menus on the Library page short: they offer only the
+  # folder aliases below, not every folder. Picking “(no alias, select a
+  # folder)” in the Folder alias menu switches this off again.
+  use_only_folder_aliases: false
   # Short names for folders with long ones, offered in a menu above “Show
   # only this subfolder”. Each is a name and a folder, written from the
   # picture folder down (2024/20241102 - Maui) or in full.

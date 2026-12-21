@@ -73,6 +73,13 @@ def test_either_page_can_be_asked_for_by_name(client, lite):
     assert 'id="view-settings"' in _get(client, "/index.html", IPHONE).text
 
 
+@pytest.mark.parametrize("agent", [IPHONE, COMPUTER])
+def test_the_address_without_its_slash_is_sent_on(client, agent):
+    reply = _get(client, "/lite", agent)
+    assert reply.status_code == 302
+    assert reply.headers["location"] == "/lite/"
+
+
 def test_without_a_lite_page_a_phone_gets_the_full_one(client):
     assert 'id="view-settings"' in _get(client, "/", IPHONE).text
     assert _get(client, "/lite/", IPHONE).status_code == 404

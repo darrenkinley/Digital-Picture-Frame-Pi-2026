@@ -225,7 +225,9 @@ An upper date limit means the whole of that day, not midnight at the start of
 it. The folder is also a setting (`library.subfolder`), so it survives a
 restart and the settings page always agrees with the filter panel.
 `GET /api/filters` also lists the folder aliases (`library.folder_aliases`):
-each has a `name`, and the `folder` to send here to select it.
+each has a `name`, and the `folder` to send here to select it. `aliases_only`
+is the setting `library.use_only_folder_aliases`: the Library page then offers
+the aliases in place of the folders.
 
 `date_window` is a *rule*, not a pair of dates, and that distinction is the
 point of it. Setting `7d` stores "the last seven days"; the frame works out

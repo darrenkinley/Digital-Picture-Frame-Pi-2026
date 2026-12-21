@@ -38,6 +38,13 @@ the 3.33.0 settings-page rebuild (merge commit
 alias menu above the subfolder"). Look for aliasPicker, aliasEditor and
 wireAliasEditor in darren/my-changes:src/picframe3/web/app.js.
 
+"Use only Folder Aliases" and the "(no alias, select a folder)" entry were
+added later, on 3.39.0, on the branch feature/directory-aliases-revised. The
+commits above don't have them, and show older texts in the alias menu. Look
+for use_only_folder_aliases, fillFolderMenu, fillFilterFolders,
+showFilterFolder and fillGridFolders on that branch, or on darren/my-changes
+once it is merged. Where the older commits differ, this description wins.
+
 
 WHAT THE FEATURE DOES
 ---------------------
@@ -63,13 +70,25 @@ if it had been typed into "Show only this subfolder".
      live keys).
    - Which alias is "selected" is never stored. The menus always show the
      alias whose folder matches the folder filter now in force, so the two
-     can never disagree. When no alias matches, the menu says
-     "(no alias for this folder)". With no folder selected it says
-     "Choose an alias…".
+     can never disagree. The first entry of each alias menu is
+     "(no alias, select a folder)". It is selected when no alias matches or no
+     folder is selected, and it can be picked: that empties the folder box
+     below, applies it (the frame shows all folders) and moves the focus there,
+     so that any folder can be chosen. The box has to be emptied because with a
+     folder still in it the browser suggests only that one.
    - Note text (it ends up in docs/CONFIG.md): "Short names for folders with
      long ones, offered in a menu above “Show only this subfolder”. Each is a
      name and a folder, written from the picture folder down
      (`2024/20241102 - Maui`) or in full."
+   - library.use_only_folder_aliases: true or false, default false, live.
+     Label "Use only Folder Aliases", directly before Folder aliases. It keeps
+     the two folder menus on the Library page short (see 4). Note text: "Keep
+     the folder menus on the Library page short: they offer only the folder
+     aliases below, not every folder. Picking “(no alias, select a folder)” in
+     the Folder alias menu switches this off again."
+   - Picking "(no alias, select a folder)" on the settings page also switches
+     this setting off, so that every folder is offered everywhere. Only the
+     picking does: the setting can be switched on while no alias is selected.
 
 2. The API
    - Upstream's filters endpoint (GET /api/filters today) also returns
@@ -81,10 +100,12 @@ if it had been typed into "Show only this subfolder".
      text). A count of 0 is how a folder that has since been renamed or
      deleted gives itself away. Compute it off the event loop, as upstream
      does for its other library queries.
+   - The same answer has "aliases_only", the value of
+     library.use_only_folder_aliases. "folders" always lists every folder.
    - The settings schema gets the same alias list as an extra option, plus the
      folder names (relative) for the editor's suggestions.
-   - docs/API.md: one or two sentences documenting the aliases in the filters
-     answer.
+   - docs/API.md: a few sentences documenting the aliases and aliases_only in
+     the filters answer.
 
 3. The full settings page
    - A "Folder alias" menu directly above "Show only this subfolder", wherever
@@ -105,11 +126,37 @@ if it had been typed into "Show only this subfolder".
    - Draw both through upstream's own field-drawing helpers (for example a new
      widget kind "aliases"), so they pick up its look and behavior.
 
-4. [LITE] The lite page
+4. The Library page
+   - In the FILTER box, the label of the folder menu is "Folder" with the
+     setting off and "Folder Alias" with it on. Its first entry is "All
+     folders" with the setting off and "All aliases" with it on.
+   - The first entry of the menu left of "Only the ones the frame is showing"
+     is "All folders" with the setting off and "All folder aliases" with it on.
+   - With library.use_only_folder_aliases on, two menus offer their first entry and
+     the aliases ("<name> (<count>)") in place of the folders: the one in the
+     FILTER box, and the one below it that chooses which folder's pictures the
+     grid shows. The first sends the alias's folder, the second its full path.
+     With the setting off, both list the folders as upstream does.
+   - The frame may be showing a folder that has no alias. The FILTER menu then
+     has an extra, selected entry "<folder> (no alias)". A menu left blank
+     would clear the folder the next time any other filter is changed.
+   - If the folder chosen for the grid is no longer offered, that menu goes
+     back to its first entry and the grid is loaded again.
+   - Both menus are read again when the Library page is opened, so a change of
+     the setting shows without reloading the page.
+   - The setting changes nothing else: "Show only this subfolder", the folder
+     suggestions in the alias editor, the lite page's Folder menu, Home
+     Assistant's folder list, and the Syncthing, Mail, Upload and Health
+     settings keep every folder.
+
+5. [LITE] The lite page
    - A "Folder alias" select above "Folder", shown only when aliases are
      defined. Entries "<name> (<count>)", with the same "which one matches the
-     current folder" rule and the same disabled hint option. Picking one sends
-     its folder to the filters endpoint. Update both the packaged copy
+     current folder" rule and the same "(no alias, select a folder)" entry
+     first, which goes back to all folders and moves to "Folder". Picking an
+     alias sends its folder to the filters endpoint. "Folder" always lists
+     every folder, but is disabled (and dimmed) while an alias is selected:
+     "(no alias, select a folder)" has to be picked first. Update both the packaged copy
      (src/picframe3/lite/) and, if it exists, the live copy in
      ~/.config/picframe3/lite/ ONLY IF the live one is still identical to the
      packaged one before your change. Otherwise tell the owner what to add to
@@ -124,6 +171,8 @@ Add tests/test_folder_aliases.py with upstream's current fixtures. Cover:
 - half an alias is not offered
 - aliases survive saving and loading the config file
 - the settings page gets an editor for it, and it needs no restart
+- "Use only Folder Aliases" comes right before it, is off by default and needs
+  no restart; the filters API reports it and still lists every folder
 - the menu says how many pictures each would show (and 0 for a missing folder)
 - both pages are told (filters API and schema), and picking one selects the
   folder
