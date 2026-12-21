@@ -74,6 +74,7 @@ button, select {
   font: inherit;
   touch-action: manipulation;       /* quick taps on Next must not zoom */
 }
+select:disabled { opacity: .5; }
 button { font-weight: 600; cursor: pointer; }
 button:active { opacity: .6; }
 button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }

@@ -1293,6 +1293,13 @@ class HttpServer:
             self.app.bus.submit(command)
             return {"ok": True, "action": command.action.value}
 
+        # The page's own style.css and app.js are only found from the address
+        # with the slash, and a mount beside a "/" mount does not add it.
+        @api.get("/lite", include_in_schema=False)
+        async def lite_without_the_slash():
+            return RedirectResponse("/lite/", status_code=302,
+                                    headers={"Cache-Control": "no-store"})
+
         # Above "/", which would otherwise answer for everything below it.
         api.mount("/lite", _LitePage(directory=LITE_ROOT, html=True, check_dir=False),
                   name="lite")
@@ -1378,6 +1385,7 @@ class HttpServer:
             "folders": [{"name": name, "count": count}
                         for name, count in self._folder_counts()],
             "aliases": self._alias_options(),
+            "aliases_only": self.app.config.library.use_only_folder_aliases,
             "tags": self._tag_options(),
             "locations": [{"name": p, "count": n}
                           for p, n in self.app.library.locations()[:200]],

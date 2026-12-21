@@ -496,36 +496,68 @@ function drawLibraryCount() {
 /* The folder lists are filled when the Library opens, and a folder that comes
    into being later -- the first upload, the first picture mailed in -- was not
    in them until the page was reloaded.  This reads both again and keeps what
-   is chosen. */
-function fillFilterFolders(rows) {
-  const target = $("#f-folder");
+   is chosen.  With "Use only Folder Aliases" on, both offer the aliases in
+   place of the folders. */
+let aliasesOnly = false;
+function fillFolderMenu(target, rows) {
   const chosen = target.value;
   while (target.options.length > 1) target.remove(1);
   rows.forEach((row) => {
-    const option = document.createElement("option");
-    option.value = row.name;
-    option.textContent = `${row.name} (${fmt(row.count)})`;
+    const option = new Option(`${row.label} (${fmt(row.count)})`, row.value);
+    option.title = row.value;
     target.appendChild(option);
   });
   target.value = chosen;
 }
-async function fillGridFolders() {
+function fillFilterFolders(body) {
+  aliasesOnly = !!body.aliases_only;
+  $("label[for=f-folder]").textContent = aliasesOnly ? "Folder Alias" : "Folder";
+  $("#f-folder").options[0].textContent = aliasesOnly ? "All aliases" : "All folders";
+  fillFolderMenu($("#f-folder"), aliasesOnly
+    ? body.aliases.map((a) => ({ value: a.folder, label: a.name, count: a.count }))
+    : body.folders.map((f) => ({ value: f.name, label: f.name, count: f.count })));
+  showFilterFolder((state && state.filters) || body.filters);
+}
+
+/* The frame can be showing a folder that has no alias, chosen on the Settings
+   page or before the aliases took over.  The menu then names it, because a
+   menu left blank would clear the folder the next time any filter changes. */
+function showFilterFolder(f) {
+  const target = $("#f-folder");
+  if (!f || document.activeElement === target) return;
+  if (!aliasesOnly) {
+    target.value = (f.folder_choice === "(other)" ? "" : f.subfolder) ?? "";
+    return;
+  }
+  const now = f.subfolder || "";
+  target.querySelector("[data-no-alias]")?.remove();
+  target.value = now;
+  if (target.selectedIndex >= 0) return;
+  const option = new Option(`${now} (no alias)`, now, true, true);
+  option.dataset.noAlias = "1";
+  target.appendChild(option);
+}
+
+async function fillGridFolders(filters) {
   const target = $("#folder");
-  const chosen = target.value;
-  const folders = await api("/api/library/folders");
-  while (target.options.length > 1) target.remove(1);
-  folders.forEach((f) => {
-    const opt = document.createElement("option");
-    opt.value = f.path;
-    opt.textContent = `${f.path.split("/").slice(-2).join("/")} (${f.count})`;
-    target.appendChild(opt);
-  });
-  target.value = chosen;
+  const body = filters || await api("/api/filters");
+  target.options[0].textContent = body.aliases_only ? "All folder aliases" : "All folders";
+  fillFolderMenu(target, body.aliases_only
+    ? body.aliases.map((a) => ({ value: a.path, label: a.name, count: a.count }))
+    : (await api("/api/library/folders")).map((f) => (
+      { value: f.path, label: f.path.split("/").slice(-2).join("/"), count: f.count })));
+  // The folder chosen here is no longer offered: back to all of them, and the
+  // grid with it.
+  if (target.selectedIndex < 0) {
+    target.value = "";
+    loadLibrary();
+  }
 }
 async function refreshFolderLists() {
   try {
-    await fillGridFolders();
-    if (filterKnown) fillFilterFolders((await api("/api/filters")).folders);
+    const body = await api("/api/filters");
+    await fillGridFolders(body);
+    fillFilterFolders(body);
   } catch (err) { /* the lists stay as they were */ }
 }
 
@@ -544,7 +576,7 @@ async function loadFilterOptions() {
     });
   };
   loadDateWindows();
-  fillFilterFolders(body.folders);
+  fillFilterFolders(body);
   fill("#f-tag-list", body.tags, false);
   fill("#f-place-list", body.locations, false);
   showFilter(body.filters);
@@ -559,7 +591,7 @@ function showFilter(f) {
     const el = $(selector);
     if (el && document.activeElement !== el) el.value = value ?? "";
   };
-  set("#f-folder", f.folder_choice === "(other)" ? "" : f.subfolder);
+  showFilterFolder(f);
   set("#f-tags", f.tags_text);
   set("#f-place", f.location_contains);
   set("#f-from", f.date_from_text);
@@ -2468,9 +2500,8 @@ function fillAliases(form) {
   const aliases = optionList("aliases");
   const now = box.value.trim().replace(/\/+$/, "");
   const match = aliases.findIndex((a) => now && (a.folder === now || a.path === now));
-  const none = !aliases.length ? "No aliases yet" : now ? "(no alias for this folder)"
-    : "Choose an alias…";
-  pick.innerHTML = `<option value="" disabled>${none}</option>` + aliases.map((a, i) =>
+  const none = aliases.length ? "(no alias, select a folder)" : "No aliases yet";
+  pick.innerHTML = `<option value="">${none}</option>` + aliases.map((a, i) =>
     `<option value="${i}" title="${escapeHtml(a.folder)}">` +
     `${escapeHtml(a.name)}  (${fmt(a.count)})</option>`).join("");
   pick.value = match < 0 ? "" : String(match);
@@ -2483,8 +2514,15 @@ function wireAliases(form) {
   if (pick && box) {
     fillAliases(form);
     pick.onchange = () => {
-      box.value = optionList("aliases")[Number(pick.value)].folder;
+      // "(no alias, select a folder)" empties the box and moves there: with a
+      // folder still in it, the browser suggests only that one.  It also ends
+      // "Use only Folder Aliases", so that every folder is offered everywhere.
+      const alias = pick.value === "" ? null : optionList("aliases")[Number(pick.value)];
+      box.value = alias ? alias.folder : "";
       box.dispatchEvent(new Event("change", { bubbles: true }));
+      if (alias) return;
+      allowEveryFolder();
+      box.focus();
     };
     box.addEventListener("change", () => fillAliases(form));
     pick.closest(".row, .field").querySelector(".linkish").onclick = () => {
@@ -2493,6 +2531,18 @@ function wireAliases(form) {
     };
   }
   form.querySelectorAll("[data-aliases]").forEach(wireAliasEditor);
+}
+
+function allowEveryFolder() {
+  const key = "library.use_only_folder_aliases";
+  const tick = $(`#page [data-key="${key}"]`);   // in another group of cards
+  if (tick) {
+    if (tick.checked) tick.click();
+  } else if (byKey[key]?.value) {          // a search shows the menu without it
+    byKey[key].value = false;
+    send("set_config", { key, value: false });
+    unsaved(key);
+  }
 }
 
 function aliasRow(name, folder) {

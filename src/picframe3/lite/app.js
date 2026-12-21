@@ -82,8 +82,15 @@ $("shutdown").onclick = async () => {
   $("error").hidden = false;
 };
 
-$("alias").onchange = () =>
-  post("/api/filters", { folder: aliases[Number($("alias").value)].folder });
+// "(no alias, select a folder)" goes back to all folders, to pick one below.
+$("alias").onchange = () => {
+  const alias = $("alias").value === "" ? null : aliases[Number($("alias").value)];
+  post("/api/filters", { folder: alias ? alias.folder : "" });
+  if (!alias) {
+    $("folder").disabled = false;
+    $("folder").focus();
+  }
+};
 
 $("folder").onchange = () => post("/api/filters", { folder: $("folder").value });
 
@@ -113,12 +120,12 @@ function drawFolders() {
   // The alias menu shows whichever alias stands for the folder now selected.
   const now = current.replace(/\/+$/, "");
   const match = aliases.findIndex((a) => now && (a.folder === now || a.path === now));
-  const hint = new Option(now ? "(no alias for this folder)" : "Choose an alias…", "");
-  hint.disabled = true;
-  $("alias").replaceChildren(hint,
+  $("alias").replaceChildren(new Option("(no alias, select a folder)", ""),
     ...aliases.map((a, i) => new Option(`${a.name} (${a.count})`, i)));
   $("alias").value = match < 0 ? "" : String(match);
   $("alias-box").hidden = !aliases.length;
+  // With an alias chosen, "(no alias, select a folder)" comes first.
+  select.disabled = match >= 0;
 }
 
 function draw(next) {

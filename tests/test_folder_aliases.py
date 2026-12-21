@@ -45,6 +45,17 @@ def test_the_settings_page_gets_an_editor_and_no_restart():
     assert field["live"]
 
 
+def test_use_only_folder_aliases_sits_next_to_them_and_needs_no_restart():
+    fields = [f for s in uischema.schema(Config())["sections"] for f in s["fields"]]
+    keys = [f["key"] for f in fields]
+    at = keys.index("library.use_only_folder_aliases")
+    assert keys[at + 1] == "library.folder_aliases"
+    assert fields[at]["label"] == "Use only Folder Aliases"
+    assert fields[at]["kind"] == "bool"
+    assert fields[at]["value"] is False
+    assert fields[at]["live"]
+
+
 def test_the_menu_says_how_many_pictures_each_would_show(frame):
     pytest.importorskip("fastapi")
     from picframe3.control.http import HttpServer
@@ -82,6 +93,11 @@ def test_both_pages_are_told_and_picking_one_selects_the_folder(tmp_path, photo_
     offered = client.get("/api/filters").json()["aliases"]          # the lite page
     assert [(a["name"], a["folder"]) for a in offered] == [("Last year", "2024")]
     assert offered[0]["count"] > 0
+    assert client.get("/api/filters").json()["aliases_only"] is False
+    frame._apply_setting("library.use_only_folder_aliases", True)
+    answer = client.get("/api/filters").json()
+    assert answer["aliases_only"] is True
+    assert len(answer["folders"]) > 1                  # the lite page still lists them all
     options = client.get("/api/config/schema").json()["options"]    # the full page
     assert options["aliases"] == offered
     assert "2024" in [o["name"] for o in options["folder-names"]]

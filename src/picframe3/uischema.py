@@ -175,6 +175,7 @@ NOTES = {
     "library.scan_on_start": "Index at startup. Off is faster to start but new files wait for the watch.",
     "library.deleted_folder": "Where “Remove” moves a picture. Every removal is written to removals.jsonl in this folder — when it went, where it came from, and what it was. A removed picture also stays out of the slideshow if the file turns up again, under any name, from a sync or a backup; the Removed tab says when that has happened and is where you let it back in. That tab reads the journal, can put a picture back, and can empty the trash: that deletes the files and keeps the lines about them.",
     "library.folder_aliases": "Short names for folders with long ones, offered in a menu above “Show only this subfolder”. Each is a name and a folder, written from the picture folder down (`2024/20241102 - Maui`) or in full.",
+    "library.use_only_folder_aliases": "Keep the folder menus on the Library page short: they offer only the folder aliases below, not every folder. Picking “(no alias, select a folder)” in the Folder alias menu switches this off again.",
     "library.subfolder": "Show only the pictures in this folder and the folders inside it. Pick one of your folders, or type part of a name to catch every folder that contains it. Empty shows everything.",
     "library.prune_max_fraction": "How much of the index one scan may drop, as a fraction. A picture folder on a stick or a share is briefly absent now and then, and every file under it then looks deleted — this is what stops that from throwing away the play history and the place names. 0 removes the safeguard.",
     "sync.enabled": "Run Syncthing on this frame. Switching it on installs it if it is missing and starts it with the Pi; switching it off stops it and leaves the folder, the pairings and the photographs exactly where they are.",
@@ -343,6 +344,7 @@ LABELS = {
     "journald": "Log to the journal",
     "subfolder": "Show only this subfolder",
     "folder_aliases": "Folder aliases",
+    "use_only_folder_aliases": "Use only Folder Aliases",
     "sync.enabled": "Run Syncthing on the frame",
     "sync.folder_path": "Folder kept in step",
     "sync.folder_label": "Name on your other machines",
@@ -554,7 +556,8 @@ LIVE_SECTIONS = {"viewer", "slideshow", "geo", "power", "motion", "health", "net
                  "sync", "mail", "upload", "updates", "mcp"}
 LIVE_KEYS = {
     "display.brightness", "display.background",
-    "library.subfolder", "library.folder_aliases", "logging.level",
+    "library.subfolder", "library.folder_aliases", "library.use_only_folder_aliases",
+    "logging.level",
     # Read when the picture is published rather than when the bridge starts,
     # so changing any of them takes effect on the next picture.
     "mqtt.publish_image", "mqtt.image_width", "mqtt.image_quality",
