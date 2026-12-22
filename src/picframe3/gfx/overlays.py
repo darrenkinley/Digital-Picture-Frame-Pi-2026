@@ -33,6 +33,7 @@ CAPTION_FIELDS: tuple[tuple[str, str], ...] = (
     ("date",     "Date taken"),
     ("location", "Place"),
     ("folder",   "Folder"),
+    ("folder_alias", "Folder alias"),
     ("camera",   "Camera"),
     ("exposure", "Exposure (f-stop, speed, ISO, focal length)"),
 )
@@ -220,9 +221,14 @@ def format_info_lines(
     *,
     date_format: str = "%-d %B %Y",
     location: str | None = None,
+    folder_alias: str | None = None,
     paused: bool = False,
 ) -> list[str]:
-    """Pick and format the metadata fields the user asked to see."""
+    """Pick and format the metadata fields the user asked to see.
+
+    ``folder_alias`` is the name of the ``library.folder_aliases`` entry whose
+    folder holds the picture, worked out by the frame; None writes nothing.
+    """
     import os
 
     out: list[str] = []
@@ -236,6 +242,8 @@ def format_info_lines(
             value = os.path.splitext(os.path.basename(meta.path))[0]
         elif field_name == "folder":
             value = os.path.basename(os.path.dirname(meta.path))
+        elif field_name == "folder_alias":
+            value = folder_alias
         elif field_name == "date" and meta.taken_at:
             try:
                 value = datetime.fromtimestamp(meta.taken_at).strftime(date_format)

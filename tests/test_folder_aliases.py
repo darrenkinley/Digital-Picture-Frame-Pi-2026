@@ -56,6 +56,105 @@ def test_use_only_folder_aliases_sits_next_to_them_and_needs_no_restart():
     assert fields[at]["live"]
 
 
+def test_the_caption_names_the_alias_holding_the_picture(frame, tmp_path):
+    (tmp_path / "2024" / "20241102 - Maui" / "phone").mkdir()
+    (tmp_path / "2024 - other").mkdir()
+    frame.config.library.folder_aliases = {
+        "2024": "2024", "Maui": "2024/20241102 - Maui"}
+    maui = tmp_path / "2024" / "20241102 - Maui"
+    assert frame.alias_for(str(maui / "a.jpg")) == "Maui"
+    assert frame.alias_for(str(maui / "phone" / "b.jpg")) == "Maui", "the innermost"
+    assert frame.alias_for(str(tmp_path / "2024" / "c.jpg")) == "2024"
+    assert frame.alias_for(str(tmp_path / "2024 - other" / "d.jpg")) is None, \
+        "a folder whose name only starts the same is not inside it"
+    assert frame.alias_for(str(tmp_path / "e.jpg")) is None
+
+
+def test_sub_folder_paths_can_follow_the_alias(frame, tmp_path):
+    maui = tmp_path / "2024" / "20241102 - Maui"
+    (maui / "Darrens phone" / "edits").mkdir(parents=True)
+    frame.config.library.folder_aliases = {"2019 Maui": "2024/20241102 - Maui"}
+
+    def caption(path):
+        return frame.alias_for(str(path), with_subfolders=True)
+
+    assert caption(maui / "a.jpg") == "2019 Maui", "directly in it: the alias alone"
+    assert caption(maui / "Darrens phone" / "b.jpg") == "2019 Maui / Darrens phone"
+    assert caption(maui / "Darrens phone" / "edits" / "c.jpg") == \
+        "2019 Maui / Darrens phone / edits"
+    assert frame.alias_for(str(maui / "Darrens phone" / "b.jpg")) == "2019 Maui"
+    assert caption(tmp_path / "e.jpg") is None
+
+
+def test_the_frame_hands_the_caption_the_alias_and_its_sub_folders(frame, tmp_path,
+                                                                   monkeypatch):
+    from picframe3 import app as app_module
+
+    phone = tmp_path / "2024" / "20241102 - Maui" / "Darrens phone"
+    phone.mkdir()
+    frame.config.library.folder_aliases = {"2019 Maui": "2024/20241102 - Maui"}
+    frame.config.viewer.show_text = ["folder_alias"]
+    frame.show_info = True
+    seen = []
+    monkeypatch.setattr(app_module.overlay_builders, "format_info_lines",
+                        lambda meta, fields, **kw: seen.append(kw["folder_alias"]) or [])
+    monkeypatch.setattr(app_module.overlay_builders, "info_bar", lambda *a, **kw: None)
+
+    class _Renderer:
+        size = (1920, 1080)
+
+        def set_overlay(self, *a, **kw):
+            pass
+
+    class _Record:
+        path = str(phone / "20191027_165842.jpg")
+        location = None
+
+        def as_meta(self):
+            return None
+
+    frame.renderer = _Renderer()
+    frame._build_info_overlay([_Record()])
+    frame.config.viewer.folder_alias_subfolders = True
+    frame._build_info_overlay([_Record()])
+    assert seen == ["2019 Maui", "2019 Maui / Darrens phone"]
+
+
+def test_attach_sub_folder_paths_is_drawn_under_folder_alias():
+    fields = {f["key"]: f for s in uischema.schema(Config())["sections"] for f in s["fields"]}
+    field = fields["viewer.folder_alias_subfolders"]
+    assert field["label"] == "Attach sub-folder paths"
+    assert field["kind"] == "bool" and field["value"] is False and field["live"]
+    assert field["nested_in"] == ["viewer.show_text", "folder_alias"]
+    assert fields["viewer.show_text"]["nested_in"] is None
+    jobs = uischema.schema(Config())["jobs"]
+    assert not any("viewer.folder_alias_subfolders" in j["fields"] for j in jobs), \
+        "not a row of its own on any card"
+    cfg = Config()
+    cfg.viewer.show_text = ["title", "folder_alias"]
+    cfg.viewer.folder_alias_subfolders = True
+    assert uischema._state_captions(cfg).startswith("Title, Folder alias / sub-folders ")
+    cfg.viewer.show_text = ["title"]
+    assert "sub-folders" not in uischema._state_captions(cfg)
+
+
+def test_folder_alias_is_a_caption_element_that_writes_nothing_without_one():
+    from picframe3.gfx import overlays
+    from picframe3.media.metadata import PhotoMeta
+
+    assert ("folder_alias", "Folder alias") in overlays.CAPTION_FIELDS
+    names = [name for name, _ in overlays.CAPTION_FIELDS]
+    assert names.index("folder_alias") == names.index("folder") + 1
+    meta = PhotoMeta(path="/p/2019/Darrens phone/x.jpg", title="Beach")
+    fields = ["title", "folder_alias", "folder"]
+    assert overlays.format_info_lines(meta, fields, folder_alias="2019 Maui") == [
+        "Beach", "2019 Maui", "Darrens phone"]
+    assert overlays.format_info_lines(meta, fields) == ["Beach", "Darrens phone"]
+    cfg = Config()
+    cfg.viewer.show_text = ["folder_alias"]
+    assert uischema._state_captions(cfg).startswith("Folder alias ")
+
+
 def test_the_menu_says_how_many_pictures_each_would_show(frame):
     pytest.importorskip("fastapi")
     from picframe3.control.http import HttpServer

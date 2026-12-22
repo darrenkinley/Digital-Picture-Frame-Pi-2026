@@ -10,7 +10,7 @@ My fork of Wolfgang's project has the following changes, to my liking;
 
   - per directory configuration settings
   - Order: "1 of N" with repeat/stop following set
-  - directory aliases
+  - directory aliases, which can also be written in the caption ("2019 Maui / Darrens phone")
   - HTML lite interface
   - README_my-changes.md
   - README-PROMPT.txt and the PROMPT-*.txt files that rebuild the fork on a new release (+darren6)

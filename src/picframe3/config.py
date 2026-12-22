@@ -166,6 +166,9 @@ class ViewerConfig:
     show_text: list[str] = field(
         default_factory=lambda: ["title", "caption", "date", "location"]
     )
+    #: The ``folder_alias`` caption element goes on with the sub-folders
+    #: between the alias's folder and the picture: "2019 Maui / Darrens phone".
+    folder_alias_subfolders: bool = False
     text_size: int = 34
     text_seconds: float = 16.0
     #: How long the caption stays up when it is *asked* for -- the Home

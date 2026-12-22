@@ -1025,6 +1025,9 @@ class PicFrame:
                 self.config.viewer.show_text,
                 date_format=self.config.viewer.date_format,
                 location=record.location,
+                folder_alias=self.alias_for(
+                    record.path,
+                    with_subfolders=self.config.viewer.folder_alias_subfolders),
                 paused=self.paused and index == 0,
             )
             for index, record in enumerate(group[:2])
@@ -1381,6 +1384,30 @@ class PicFrame:
                              if os.path.isdir(p)), os.path.join(roots[0], full))
             out.append({"name": name, "folder": full, "path": path})
         return sorted(out, key=lambda a: a["name"].casefold())
+
+    def alias_for(self, path: str, *, with_subfolders: bool = False) -> str | None:
+        """The name of the folder alias whose folder holds ``path``.
+
+        The innermost one when aliases are nested ("Maui" inside "2019"), so
+        the caption says the most particular name there is.  None when no
+        alias covers the picture: the caption then writes nothing for it.
+        ``with_subfolders`` adds the folders between the alias's folder and
+        the picture, each after " / " (``viewer.folder_alias_subfolders``).
+        """
+        here = os.path.abspath(os.path.expanduser(path))
+        best: tuple[str, str] | None = None
+        for alias in self.folder_aliases():
+            folder = os.path.abspath(alias["path"])
+            if here.startswith(folder + "/") and (best is None or len(folder) > len(best[0])):
+                best = (folder, alias["name"])
+        if best is None:
+            return None
+        folder, name = best
+        if not with_subfolders:
+            return name
+        between = os.path.relpath(os.path.dirname(here), folder)
+        parts = [] if between == "." else between.split(os.sep)
+        return " / ".join([name, *parts])
 
     def _filters_payload(self) -> dict[str, Any]:
         if self.playlist is None:

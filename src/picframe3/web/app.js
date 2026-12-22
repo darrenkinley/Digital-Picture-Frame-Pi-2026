@@ -1436,7 +1436,8 @@ function indexSchema() {
   const jobKeys = new Set(JOBS.flatMap((j) => j.keys));
   OTHER = SCHEMA.sections.filter((x) => !claimed.has(x.name));
   OTHERSET = new Set(OTHER.map((x) => x.name));
-  LEFT = ALL.filter((f) => !jobKeys.has(f.key) && !OTHERSET.has(f.sec));
+  // A setting drawn inside another one's control (nested_in) is not a row.
+  LEFT = ALL.filter((f) => !jobKeys.has(f.key) && !OTHERSET.has(f.sec) && !f.nested_in);
   OWNER = {};
   JOBS.forEach((j) => { if (!OWNER[j.section]) OWNER[j.section] = j.name; });
   EXTRA = {};
@@ -3041,16 +3042,29 @@ function pickList(key, chosen, available, asArray, reorder) {
         <span>${escapeHtml(byName[name])}</span></label>
       ${reorder ? `<button type="button" data-move="-1" title="Move up">▲</button>
       <button type="button" data-move="1" title="Move down">▼</button>` : ""}
+      ${nestedUnder(key, name, on)}
     </li>`).join("");
   return `<ol class="caption-list" data-pick-list data-key="${escapeHtml(key)}" data-kind="list"
               data-array="${asArray ? 1 : 0}"${reorder ? " data-ordered" : ""}>${rows}</ol>`;
+}
+
+/* A setting that belongs to one entry of the list (nested_in: [list key,
+   entry]) is drawn as an indented tick box under that entry, and moves with
+   it.  It is a setting of its own, saved by wireControl like any tick box,
+   and greyed out while its entry is not ticked. */
+function nestedUnder(key, name, on) {
+  return ALL.filter((f) => f.nested_in && f.nested_in[0] === key && f.nested_in[1] === name)
+    .map((f) => `<label class="sub-pick" title="${escapeHtml(f.note || "")}">` +
+      `<input type="checkbox" data-key="${escapeHtml(f.key)}" data-kind="bool"` +
+      `${f.value ? " checked" : ""}${on ? "" : " disabled"}>` +
+      `<span>${escapeHtml(f.label)}</span></label>`).join("");
 }
 
 function wirePickList(list) {
   const asArray = list.dataset.array === "1";
   const commit = () => {
     const names = [...list.querySelectorAll("li")]
-      .filter((li) => li.querySelector("input").checked)
+      .filter((li) => li.querySelector(":scope > label > input").checked)
       .map((li) => li.dataset.name);
     // A mat style is a string, as picframe had it; the rest are real lists.
     const value = asArray ? names : (names.join(" ") || "single");
@@ -3071,7 +3085,10 @@ function wirePickList(list) {
   };
   list.onchange = (e) => {
     if (e.target.type !== "checkbox") return;
-    e.target.closest("li").classList.toggle("on", e.target.checked);
+    if (e.target.closest(".sub-pick")) return;          // its own setting
+    const li = e.target.closest("li");
+    li.classList.toggle("on", e.target.checked);
+    li.querySelectorAll(".sub-pick input").forEach((sub) => { sub.disabled = !e.target.checked; });
     commit();
   };
 }
