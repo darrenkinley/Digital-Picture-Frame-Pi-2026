@@ -370,7 +370,7 @@ def test_the_frame_goes_black_and_comes_back(frame):
 
 
 @needs_gl
-def test_the_black_screen_is_black(frame):
+def test_the_finished_screen_says_so(frame):
     _choose(frame, 10, False)
     frame._apply_setting("slideshow.1_of_N_then_stop", True)
 
@@ -386,7 +386,86 @@ def test_the_black_screen_is_black(frame):
         frame.renderer.draw()
         return frame.backend.capture()
 
-    assert asyncio.run(main())[..., :3].max() == 0
+    pixels = asyncio.run(main())[..., :3]
+    assert pixels.max() > 200, "the message is drawn in near-white letters"
+
+
+@needs_gl
+def test_the_screen_goes_off_after_the_message_and_on_again(frame):
+    _choose(frame, 10, False)
+    frame._apply_setting("slideshow.1_of_N_then_stop", True)
+
+    async def finish():
+        await frame._advance()
+        assert frame.state().stopped and frame.display_on
+        assert frame.slideshow.screen_off_at is not None, "one interval of message"
+        await frame._advance()
+        assert frame.display_on, "not before the interval is up"
+        frame.slideshow.screen_off_at = 0.0
+        await frame._advance()
+        assert not frame.display_on and frame.state().stopped
+
+    async def main():
+        await frame._advance(initial=True)
+        await finish()
+        # Next shows the list again, on a lit screen.
+        await frame.handle(Command(Action.NEXT))
+        assert frame.display_on and frame.current
+        await finish()
+        # So does picking the folder again ...
+        await frame.handle(Command(Action.SET_FILTERS, {"subfolder": "zq1"}))
+        assert frame.display_on and frame.current
+        await finish()
+        # ... and a new order, which only reschedules: the loop needs the
+        # screen on to advance at all.
+        await frame.handle(Command(Action.SET_CONFIG,
+                                   {"key": "slideshow.order", "value": "name"}))
+        assert frame.display_on
+        await frame._advance()
+        assert frame.current and not frame.state().stopped
+        if frame.loader._pending is not None:
+            await asyncio.wait([frame.loader._pending])
+
+    asyncio.run(main())
+
+
+@needs_gl
+def test_a_screen_switched_on_by_hand_shows_the_message_then_goes_off(frame):
+    _choose(frame, 10, False)
+    frame._apply_setting("slideshow.1_of_N_then_stop", True)
+
+    async def main():
+        await frame._advance(initial=True)
+        await frame._advance()
+        frame.slideshow.screen_off_at = 0.0
+        await frame._advance()
+        assert not frame.display_on
+        frame.set_display(True)                     # Screen on, or the sensor
+        await frame._advance()
+        assert frame.display_on and frame.slideshow.screen_off_at is not None
+        frame.slideshow.screen_off_at = 0.0
+        await frame._advance()
+        assert not frame.display_on
+
+    asyncio.run(main())
+
+
+@needs_gl
+def test_a_screen_switched_off_by_somebody_else_stays_off(frame):
+    _choose(frame, 10, False)
+    frame._apply_setting("slideshow.1_of_N_then_stop", True)
+
+    async def main():
+        await frame._advance(initial=True)
+        await frame._advance()
+        assert frame.state().stopped
+        frame.set_display(False)                    # by hand, before the timer
+        await frame.handle(Command(Action.NEXT))
+        assert not frame.display_on, "only a screen the finish darkened comes on"
+        if frame.loader._pending is not None:
+            await asyncio.wait([frame.loader._pending])
+
+    asyncio.run(main())
 
 
 @needs_gl

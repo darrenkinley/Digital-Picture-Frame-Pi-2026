@@ -152,7 +152,8 @@ function draw(next) {
   }
   $("empty").hidden = !!url;
   $("empty").textContent = state.stopped
-    ? "All the pictures have been shown. Pick another folder, or press Next to start again."
+    ? "All the pictures have been shown" + (state.display_on ? "" : " and the screen is off") +
+      ". Pick another folder, or press Next to start again."
     : "No picture yet";
 
   $("title").textContent = picture.title || picture.basename || "—";

@@ -166,8 +166,9 @@ function render(next) {
     $("#preview").hidden = true;
     $("#preview-empty").hidden = false;
     $("#preview-empty").textContent = state.stopped
-      ? "1 of N has finished and the screen is black. Select another folder or " +
-        "order, or press Next to show the same pictures again."
+      ? "1 of N has finished" + (state.display_on ? "" : " and the screen is off") +
+        ". Select another folder or order, or press Next to show the same " +
+        "pictures again."
       : "No picture yet";
     currentId = null;
     const stage = $("#preview").closest(".stage");

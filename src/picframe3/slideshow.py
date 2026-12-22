@@ -38,11 +38,9 @@ import os
 import time
 from typing import Any
 
-from PIL import Image
-
 from .gfx import Slide, Texture
 from .library.db import Record
-from .media import no_files_screen
+from .media import no_files_screen, placeholder
 from .media.prepare import TooLargeToDecode
 
 _log = logging.getLogger(__name__)
@@ -59,6 +57,10 @@ EMPTY_RETRY = 10.0
 #: The same after a ``1_of_N`` pass that was to stop: how soon a newly selected
 #: slideshow is noticed.  Asking costs nothing while the playlist is stopped.
 STOPPED_RETRY = 1.0
+#: What the screen says when a ``1_of_N`` pass has stopped.  It stays up for
+#: one slide interval, then the screen switches itself off.
+FINISHED_MESSAGE = "All the pictures have been shown"
+FINISHED_SUBTITLE = "Pick another folder, or press Next to start again"
 #: A playing film whose position has not changed for this long is stuck.
 VIDEO_STALL_SECONDS = 20.0
 
@@ -80,8 +82,16 @@ class SlideshowController:
         #: The message the placeholder is currently showing, so it is not
         #: rebuilt ten times a second while the library is empty.
         self.placeholder_shown: tuple[str, str] | bool = False
-        #: The screen is black on purpose: the playlist has stopped.
+        #: The playlist has stopped: the screen shows the finished message and
+        #: then goes off.  ``stopped`` in the state document.
         self.blank = False
+        #: When the finished message has been up long enough and the screen
+        #: goes off.  None until the message is on a lit screen.
+        self.screen_off_at: float | None = None
+        #: The screen went off because the slideshow finished, not because
+        #: somebody or the night schedule switched it off, so picking
+        #: something new may switch it on again.
+        self.turned_screen_off = False
         #: Held for the whole of an advance, including the load.  See the
         #: module docstring.
         self._lock = asyncio.Lock()
@@ -124,6 +134,7 @@ class SlideshowController:
                 group = self.playlist.previous() if backwards else self.playlist.next()
                 if not group and self.playlist.stopped:
                     self._show_blank()
+                    self._finished_screen_off()
                     self.next_change_at = time.monotonic() + STOPPED_RETRY
                     return
                 if not group:
@@ -241,6 +252,7 @@ class SlideshowController:
         the texture, the Ken Burns pan, the transition, the play count, the
         caption, the place name and the prefetch of whatever is next.
         """
+        self._screen_on_again()
         self.frame.use_settings_for(group)
         cfg = self.config
         self.placeholder_shown = False
@@ -283,6 +295,7 @@ class SlideshowController:
             self.loader.prefetch([r.as_meta() for r in upcoming])
 
     def _show_placeholder(self) -> None:
+        self._screen_on_again()             # "nothing matches" is worth seeing
         message, subtitle = self.frame.describe_empty()
         if self.placeholder_shown == (message, subtitle) or self.renderer is None:
             return
@@ -300,10 +313,14 @@ class SlideshowController:
         self.frame.mark_dirty()
 
     def _show_blank(self) -> None:
-        """Nothing at all, until somebody selects another slideshow."""
+        """The finished message, until somebody selects another slideshow.
+
+        The screen goes off after one interval (:meth:`_finished_screen_off`);
+        the message is what is there whenever it comes on again.
+        """
         if self.blank or self.renderer is None:
             return
-        image = Image.new("RGB", self.frame.screen_size)
+        image = placeholder(self.frame.screen_size, FINISHED_MESSAGE, FINISHED_SUBTITLE)
         self.renderer.show(Slide(Texture.from_image(image, srgb=True)), transition="fade")
         self.renderer.set_overlay("info", None)
         self.blank = True
@@ -312,6 +329,48 @@ class SlideshowController:
         self.frame.use_settings_for([])
         self.frame.mark_dirty()
         self.frame._publish()
+
+    def _finished_screen_off(self) -> None:
+        """Switch the screen off once the finished message has been seen.
+
+        Asked every ``STOPPED_RETRY`` seconds while the screen is lit and the
+        playlist has stopped.  The render loop does not advance with the
+        screen off, so this only runs while it is on: after the message first
+        goes up, and again whenever somebody, the motion sensor or the morning
+        schedule switches the screen back on -- each time the message gets one
+        interval before the screen goes dark again.
+        """
+        frame = self.frame
+        if not frame.display_on:
+            self.screen_off_at = None
+            return
+        self.turned_screen_off = False      # somebody switched it on again
+        now = time.monotonic()
+        if self.screen_off_at is None:
+            self.screen_off_at = now + float(self.config.slideshow.interval)
+            return
+        if now < self.screen_off_at:
+            return
+        _log.info("1 of N has finished; switching the screen off")
+        self.screen_off_at = None
+        frame.set_display(False)
+        self.turned_screen_off = True
+        frame._publish()
+
+    def _screen_on_again(self) -> None:
+        """Pictures again after a finished pass: light the screen it darkened.
+
+        Only a screen this class switched off, and not during the night
+        schedule's off hours.
+        """
+        self.screen_off_at = None
+        if not self.turned_screen_off:
+            return
+        self.turned_screen_off = False
+        frame = self.frame
+        if not frame.display_on and frame._schedule_allows_screen():
+            frame.set_display(True)
+            frame._publish()
 
     # ------------------------------------------------------------------
     # Timing
@@ -364,6 +423,11 @@ class SlideshowController:
         A video is left alone: its own length ends it, not the clock.
         """
         if self.blank:                      # something may be selected again
+            # The render loop does not advance with the screen off, so a new
+            # order or setting would wait in the dark.  Light it: the next
+            # advance shows the new pictures, or the message again for one
+            # interval if the playlist is still stopped.
+            self._screen_on_again()
             self.end_slide()
             return
         if not self.current or self.current[0].is_video:
