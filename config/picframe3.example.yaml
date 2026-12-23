@@ -212,7 +212,16 @@ viewer:
   # Simplified, ko_KR Korean, anything else Japanese.
   font: null
   # What is written over the picture, in the order it is written.
+  # folder_alias writes the name of the folder alias (Library settings)
+  # whose folder holds the picture, the innermost one if several do, and
+  # nothing for a picture outside every alias; folder writes the picture's
+  # own folder name.
   show_text: [title, caption, date, location]
+  # Only used with the folder_alias caption element, and drawn under it in
+  # the list. On, the alias is followed by the sub-folders between its
+  # folder and the picture, each after  / : 2019 Maui / Darrens phone. A
+  # picture directly in the alias's folder still gets the alias alone.
+  folder_alias_subfolders: false
   text_size: 34           # Caption type size, in pixels at 1080p.
   # How long the caption stays up after each change. 0 writes nothing by
   # itself — the caption then appears only when you ask for it.

@@ -142,7 +142,8 @@ NOTES = {
     "viewer.mat_videos": "Videos go in the same mat as photographs: when a photograph of the video's shape would be matted (always with fit `mat`, or by the rules of `auto`), the video plays inside the mat's window instead of over the whole screen. Off, videos play over the whole screen as before.",
     "viewer.mat_light": "**A lamp from the top left** is a framed print under a ceiling light: the mat casts a thin, nearly black shadow along the top and left edges of the photograph, and the bottom and right edges of the opening catch a little light. **Soft light from the top left** is the same direction with a wide, soft shadow, as by a window. **Even all round** puts the same soft shadow on all four edges of the photograph, the look before 3.17.0. In all three the cut edges of a chamfered opening are dark at the top left and bright at the bottom right. The float styles sit on the board and have no shadow inside the opening either way.",
     "viewer.font": "Path to a .ttf. Empty finds DejaVu, Noto or Liberation. Characters it has no glyph for (Chinese, Japanese, Korean, Thai, Indic…) are drawn with a Noto fallback font when fonts-noto-core and fonts-noto-cjk are installed. Han characters with no kana or Hangul beside them take the letter shapes of the frame's locale: zh_TW Traditional, zh_CN Simplified, ko_KR Korean, anything else Japanese.",
-    "viewer.show_text": "What is written over the picture, in the order it is written.",
+    "viewer.show_text": "What is written over the picture, in the order it is written. `folder_alias` writes the name of the folder alias (Library settings) whose folder holds the picture, the innermost one if several do, and nothing for a picture outside every alias; `folder` writes the picture's own folder name.",
+    "viewer.folder_alias_subfolders": "Only used with the `folder_alias` caption element, and drawn under it in the list. On, the alias is followed by the sub-folders between its folder and the picture, each after ` / `: `2019 Maui / Darrens phone`. A picture directly in the alias's folder still gets the alias alone.",
     "viewer.text_separator": "Written between the caption elements.",
     "viewer.text_size": "Caption type size, in pixels at 1080p.",
     "viewer.text_seconds": "How long the caption stays up after each change. 0 writes nothing by itself — the caption then appears only when you ask for it.",
@@ -322,6 +323,7 @@ LABELS = {
     "mat_style": "Mat styles",
     "mat_light": "Light on the mat",
     "show_text": "Caption elements",
+    "folder_alias_subfolders": "Attach sub-folder paths",
     "text_separator": "Between caption elements",
     "clock_offset_pct": "Clock offset from the corner (%)",
     "clock_extra_file": "Second clock line, read from",
@@ -929,6 +931,9 @@ def _state_framing(c) -> str:
 def _state_captions(c) -> str:
     v = c.viewer
     written = [CAPTION_SHORT.get(name, name) for name in (v.show_text or [])]
+    if v.folder_alias_subfolders and "folder_alias" in (v.show_text or []):
+        at = v.show_text.index("folder_alias")
+        written[at] = "Folder alias / sub-folders"
     if not written:
         return "Nothing written over the picture"
     # `text_seconds: 0` is a frame that writes nothing until it is asked to,
@@ -1103,11 +1108,18 @@ def _state_buttons(c) -> str:
     return _cap(f"{_list(on, 4)} · {tail}")
 
 
+#: Settings drawn inside another one's control, under one of its entries,
+#: instead of as a row of their own: the page puts the tick box for
+#: "Attach sub-folder paths" under "Folder alias" in the caption list.
+NESTED_IN: dict[str, list[str]] = {
+    "viewer.folder_alias_subfolders": ["viewer.show_text", "folder_alias"],
+}
+
 #: The caption elements, said in as few words as a summary line can spare.
 CAPTION_SHORT = {
     "title": "Title", "caption": "Caption", "name": "File name",
     "date": "Date taken", "location": "Place", "folder": "Folder",
-    "camera": "Camera", "exposure": "Exposure",
+    "folder_alias": "Folder alias", "camera": "Camera", "exposure": "Exposure",
 }
 
 #: Enough of the languages Nominatim answers in to keep a summary readable.
@@ -1288,6 +1300,9 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 "choices": None if widget else CHOICES.get(dotted),
                 "options": DYNAMIC.get(dotted),
                 "ordered": dotted == "viewer.show_text",
+                # Drawn inside another setting's control rather than as a row
+                # of its own: [that setting, the entry it belongs to].
+                "nested_in": NESTED_IN.get(dotted),
                 "live": live,
                 "advanced": dotted in ADVANCED,
                 "only_with": ONLY_WITH.get(dotted),

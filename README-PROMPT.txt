@@ -59,7 +59,9 @@ example 3.40.0+darren3, and making one commit.
      Short names for long folder names ("Maui" for "2024/20241102 - Maui").
      Picking an alias from a menu selects that folder. Aliases are edited in
      the Library settings, and the menu is on the full page and, if feature 4
-     is there, on the lite page.
+     is there, on the lite page. A "Folder alias" caption element writes the
+     alias holding the picture, optionally with its sub-folder path
+     ("2019 Maui / Darrens phone").
 
 Apply them in this order. Features 3, 4 and 5 check whether the earlier ones
 are present and skip the parts that need them, but the full set is only

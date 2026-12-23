@@ -45,6 +45,10 @@ for use_only_folder_aliases, fillFolderMenu, fillFilterFolders,
 showFilterFolder and fillGridFolders on that branch, or on darren/my-changes
 once it is merged. Where the older commits differ, this description wins.
 
+The "Folder alias" caption element and "Attach sub-folder paths" were added
+after that, on the branch minor-fixes. Look for folder_alias, alias_for,
+folder_alias_subfolders, nested_in and nestedUnder there.
+
 
 WHAT THE FEATURE DOES
 ---------------------
@@ -162,6 +166,37 @@ if it had been typed into "Show only this subfolder".
      packaged one before your change. Otherwise tell the owner what to add to
      their edited copy.
 
+6. A caption element "Folder alias"
+   - Add ("folder_alias", "Folder alias") to the caption elements
+     (viewer.show_text, Settings -> Captions -> Caption elements), right after
+     "Folder". It is a separate entry: Folder and Folder alias can each be
+     ticked on their own, and ticking both writes both.
+   - It writes the name of the alias whose folder holds the picture on
+     screen, whatever folder or alias is selected, so it still names each
+     picture's alias when all folders are playing. If several aliases hold
+     it (nested folders), the innermost one. A folder whose name only starts
+     the same ("2024 - other" for an alias of "2024") is not inside it.
+   - A picture that no alias holds gets nothing for this element (no
+     fallback to the folder name).
+   - A setting viewer.folder_alias_subfolders, boolean, default false,
+     label "Attach sub-folder paths", applies live. On, the alias is
+     followed by the folders between its folder and the picture, each after
+     " / ": "2019 Maui / Darrens phone", "2019 Maui / Darrens phone / edits".
+     A picture directly in the alias's folder still gets the alias alone.
+   - On the Settings page it is not a row of its own: it is an indented tick
+     box inside the "Folder alias" entry of the caption list, under its
+     label, so it moves with that entry when it is reordered. It is greyed
+     out (but keeps its value) while "Folder alias" is not ticked, and is
+     saved as its own setting, not as part of show_text. Do this generically:
+     the schema gives each field "nested_in": [list key, entry] (here
+     ["viewer.show_text", "folder_alias"]) or null; the caption list draws
+     such fields under their entry, and the page leaves them out of the
+     "More in ..." rows.
+   - The captions card summary says "Folder alias / sub-folders" in place of
+     "Folder alias" while it is on.
+   - Add it to the card summary's short names, and say in the show_text
+     note what folder_alias and folder each write.
+
 
 TESTS
 -----
@@ -176,6 +211,16 @@ Add tests/test_folder_aliases.py with upstream's current fixtures. Cover:
 - the menu says how many pictures each would show (and 0 for a missing folder)
 - both pages are told (filters API and schema), and picking one selects the
   folder
+- the caption names the alias holding the picture: the innermost of nested
+  ones, none for a folder that only starts the same or for a picture outside
+  every alias
+- folder_alias is a caption element right after folder, writes nothing
+  without an alias, and the captions card summary names it
+- sub-folder paths follow the alias (none for a picture directly in its
+  folder; every level for a deeper one), and the frame hands the caption
+  the alias with and without them as the setting says
+- "Attach sub-folder paths" is a live bool nested in show_text's
+  folder_alias entry, is on no card as a row, and the summary says so
 
 
 DOCS
