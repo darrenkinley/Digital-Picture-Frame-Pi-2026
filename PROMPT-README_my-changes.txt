@@ -119,6 +119,13 @@ WHAT TO DO
    Use the actual user name and paths from the current text. Don't invent
    any.
 
+   Also write .github/README.md, the page GitHub shows for the fork in place
+   of Wolfgang's README.md (GitHub prefers .github/README.md; his README.md
+   stays as it is). Keep it short: what the fork is, the table of features
+   from b, what the version suffix means, and links to ../README_my-changes.md,
+   ../README-PROMPT.txt and ../README.md. Start from the current copy:
+     git show darren/my-changes:.github/README.md
+
 3. Version: set <upstream version>+darren1 in both pyproject.toml and
    src/picframe3/__init__.py (for example 3.40.0+darren1).
 
