@@ -12,7 +12,11 @@
 </head>
 <body>
 <header>
-  <strong>Picture Frame</strong>
+  <div class="brand">
+    <span class="dot" id="live"></span>
+    <strong id="brand-name">Picture&nbsp;Frame</strong>
+    <span id="display-info"></span>
+  </div>
   <span id="status" role="status">Connecting…</span>
 </header>
 
@@ -22,6 +26,7 @@
       <img id="preview" alt="The picture on the frame" hidden>
       <p id="empty">No picture yet</p>
     </div>
+    <span class="kicker">On the wall</span>
     <h1 id="title">—</h1>
     <p id="details"></p>
   </section>
@@ -29,7 +34,7 @@
   <section class="controls">
     <div class="buttons">
       <button data-action="previous">Previous</button>
-      <button data-action="toggle_pause" id="pause" class="primary">Pause</button>
+      <button data-action="toggle_pause" id="pause">Pause</button>
       <button data-action="next">Next</button>
     </div>
 
@@ -46,8 +51,8 @@
     <input id="brightness" type="range" min="5" max="100" value="100">
 
     <div class="buttons two">
-      <button data-action="info_show" id="caption">Show caption</button>
-      <button data-action="display_toggle" id="power">Screen off</button>
+      <button data-action="info_show" id="caption">Captions: OFF</button>
+      <button data-action="display_toggle" id="power">Screen: ON</button>
       <button id="restart">Restart</button>
       <button id="shutdown">Shutdown</button>
     </div>
