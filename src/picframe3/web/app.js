@@ -1378,6 +1378,11 @@ let openJob = null;          // the job whose page is on screen, if any
 let ALL = [], byKey = {}, secByName = {}, jobByName = {}, JOBS = [], OTHER = [];
 let OTHERSET = new Set(), LEFT = [], OWNER = {}, EXTRA = {};
 let SAVED = {};
+/* The local column: the selected folder's (or folder alias's) own config.yaml,
+   as the frame's local_settings gives it -- where it is, what it says
+   (`saved`), what the page shows (`values`, with changes not yet saved) and
+   what files in folders deeper down set (`deeper`). */
+let LOCAL = null;
 let view = (location.hash || "").slice(1) || "pacing";
 let viewQuery = "", showAdv = false, prevView = "pacing", asked = false, night = false;
 let changelogOpenedFor = false;
@@ -1426,6 +1431,7 @@ const LABEL_OVERRIDE = { updates: "Updates & what’s new" };
    under the job that owns its section, or as a page of its own. */
 function indexSchema() {
   ALL = []; byKey = {}; secByName = {}; jobByName = {};
+  LOCAL = SCHEMA.local || null;
   for (const s of SCHEMA.sections) {
     secByName[s.name] = s;
     for (const f of s.fields) { f.sec = s.name; f.secLabel = s.label; ALL.push(f); byKey[f.key] = f; }
@@ -1476,11 +1482,14 @@ function followPicture() {
   const files = from.files || [];
   line.hidden = !files.length;
   line.textContent = files.length
-    ? `These are the settings for the picture on screen, in ` +
-      `${from.folder || "the top picture folder"}: the main config.yaml, then ` +
-      `${files.join(", then ")}.`
+    ? `The picture on screen, in ${from.folder || "the top picture folder"}, ` +
+      `is shown with the main config.yaml, then ${files.join(", then ")}.`
     : "";
-  if (!SCHEMA || settingsSerial === from.serial || settingsLoading || editingSetting) return;
+  const live = from.local || {};
+  const sameTarget = !LOCAL || ((LOCAL.file || "") === (live.file || "") &&
+    LOCAL.mode === live.mode && !!LOCAL.available === !!live.available);
+  if (!SCHEMA || (settingsSerial === from.serial && sameTarget) || settingsLoading ||
+      editingSetting) return;
   if ($("#view-settings").hidden || !$("#view-settings").offsetParent) return;
   loadSettings().catch(() => {});       // not now: the next state tries again
 }
@@ -1559,7 +1568,8 @@ function showVal(f, v) {
   }
 }
 const changedFields = () => ALL.filter((f) => !same(f, f.value, SAVED[f.key]));
-const nChanged = (keys) => keys.filter((k) => byKey[k] && !same(byKey[k], byKey[k].value, SAVED[k])).length;
+const nChanged = (keys) => keys.filter((k) => byKey[k] &&
+  (!same(byKey[k], byKey[k].value, SAVED[k]) || (byKey[k].local_ok && localChanged(k)))).length;
 
 /* A setting the frame was just told about: remember the value here too, so the
    page agrees with the frame without asking it again. */
@@ -1690,6 +1700,7 @@ function renderMain() {
     `<p class="crumb">Settings / ${escapeHtml(job.kicker)}</p>` +
     `<h1>${icon(job.name, 34)}<span>${escapeHtml(job.title)}</span></h1>` +
     `<p class="intro">${job.keys.length} settings for this job. ${escapeHtml(s ? s.prose : "")}</p>` +
+    localLegend(pageKeys(job)) +
     `<div id="slot"></div><div id="rows"></div>` +
     (extra.length
       ? `<h2 class="gh more-h">More in “${escapeHtml(s.label)}” (${extra.length})</h2>` +
@@ -1720,6 +1731,7 @@ function renderMain() {
 }
 
 function wireIn(root) {
+  wireLocal(root);
   root.querySelectorAll("[data-key]").forEach(wireControl);
   root.querySelectorAll("[data-pick-list]").forEach(wirePickList);
   root.querySelectorAll("[data-tiers]").forEach(wireTiers);
@@ -1745,18 +1757,29 @@ function refreshChrome() {
     const f = byKey[r.dataset.row];
     if (!f) return;
     const ch = !same(f, f.value, SAVED[f.key]);
+    const lch = localChanged(f.key);
     r.classList.toggle("changed", ch);
-    const c = r.querySelector(".ch"); if (c) c.hidden = !ch;
+    r.classList.toggle("lchanged", lch && !ch);
+    const c = r.querySelector(".ch"); if (c) c.hidden = !(ch || lch);
     const rs = r.querySelector(".rs"); if (rs) rs.hidden = same(f, f.value, f.default);
   });
   renderJobs();
   preview();
   const ch = changedFields();
-  $("#diff").innerHTML = ch.length
-    ? ch.map((f) => `<span class="k">${escapeHtml(f.label)}</span>` +
+  const lch = localChangedKeys().map((k) => byKey[k]);
+  const showLocal = (f, has, v) => (has ? showVal(f, v) : "inherited");
+  $("#diff").innerHTML = (ch.length || lch.length)
+    ? (ch.length ? `<span class="k"><b>Global</b> (main config.yaml)</span>` : "") +
+      ch.map((f) => `<span class="k">${escapeHtml(f.label)}</span>` +
         `<span class="old">${escapeHtml(showVal(f, SAVED[f.key]))}</span> &nbsp;→&nbsp; ` +
-        `<span class="new">${escapeHtml(showVal(f, f.value))}</span>`).join("")
-    : `<em>Nothing waiting. The frame matches the config file.</em>`;
+        `<span class="new">${escapeHtml(showVal(f, f.value))}</span>`).join("") +
+      (lch.length ? `<span class="k"><b>${escapeHtml(localWho())}</b> ` +
+        `(${escapeHtml(LOCAL.file)})</span>` : "") +
+      lch.map((f) => `<span class="k">${escapeHtml(f.label)}</span>` +
+        `<span class="old">${escapeHtml(showLocal(f, f.key in LOCAL.saved, LOCAL.saved[f.key]))}` +
+        `</span> &nbsp;→&nbsp; <span class="new">` +
+        `${escapeHtml(showLocal(f, hasLocal(f.key), LOCAL.values[f.key]))}</span>`).join("")
+    : `<em>Nothing waiting. The frame matches the config files.</em>`;
   const rs = ch.filter((f) => !f.live);
   $("#rst").textContent = rs.length
     ? "Restart needed for: " + rs.slice(0, 4).map((f) => f.label.toLowerCase()).join(", ") +
@@ -1945,7 +1968,7 @@ function sumEditor(key, v) {
    its copy of the values in step so "Changed" and the diff are always right. */
 const _send = send;
 send = (action, payload = {}) => {
-  if (action === "set_config" && payload.key && byKey[payload.key]) {
+  if (action === "set_config" && payload.scope !== "folder" && payload.key && byKey[payload.key]) {
     const f = byKey[payload.key];
     f.value = f.kind === "secret" ? (payload.value ? "set" : "") : clone(payload.value);
     if (f.kind === "secret") f.is_set = !!payload.value;
@@ -2424,9 +2447,10 @@ function fieldControl(f, opts = {}) {
     wrap.dataset.row = f.key;
     const def = showVal(f, f.default);
     const where = opts.showSec ? `<span class="where">${escapeHtml(f.secLabel)}</span>` : "";
-    const fromFile = f.folder_file ? `<div class="hint folder-file">Set by ` +
-      `<code>${escapeHtml(f.folder_file)}</code>. A change here lasts until ` +
-      `the frame restarts; edit that file to keep it.</div>` : "";
+    const fromFile = f.folder_file ? `<div class="hint folder-file">The picture on ` +
+      `screen uses the value in <code>${escapeHtml(f.folder_file)}</code>.</div>` : "";
+    const local = withLocal(f);
+    if (local && wide) wrap.classList.add("with-local");
     wrap.innerHTML =
       `<div class="l"><h3>${escapeHtml(f.label)}</h3>${where}${note}${fromFile}` +
       `<div class="meta"><button type="button" class="lk" data-det="1">Details</button>` +
@@ -2437,7 +2461,13 @@ function fieldControl(f, opts = {}) {
       `<span class="ch" hidden>Changed</span>` +
       `<button type="button" class="lk rs" data-reset="${escapeHtml(f.key)}"` +
       `${same(f, f.value, f.default) ? " hidden" : ""}>Reset to default</button></div></div>` +
-      `<div class="r">${control}</div>`;
+      (local
+        ? `<div class="r${wide ? "" : " has-local"}">` +
+          `<div class="gcol"><span class="colhead">Global</span>${control}</div>` +
+          `<div class="lcol${f.key in LOCAL.values ? " is-set" : ""}" data-lrow="${escapeHtml(f.key)}">` +
+          `<span class="colhead">${escapeHtml(localWho())}</span>` +
+          `${localControl(f)}${deeperNote(f)}</div></div>`
+        : `<div class="r">${control}</div>`);
     return wrap;
   }
   const badge = f.live ? "" : `<span class="badge-restart" ` +
@@ -2446,9 +2476,8 @@ function fieldControl(f, opts = {}) {
   wrap.innerHTML = `<label>${escapeHtml(f.label)}${badge}</label>` +
                    (explainFirst ? note : "") + control +
                    (explainFirst ? "" : note) +
-                   (f.folder_file ? `<div class="hint folder-file">Set by ` +
-                     `<code>${escapeHtml(f.folder_file)}</code>. A change here lasts until ` +
-                     `the frame restarts; edit that file to keep it.</div>` : "") +
+                   (f.folder_file ? `<div class="hint folder-file">The picture on ` +
+                     `screen uses the value in <code>${escapeHtml(f.folder_file)}</code>.</div>` : "") +
                    `<details class="keydetails"><summary>Details</summary>` +
                    `<div class="hint key">${f.key}</div></details>`;
   return wrap;
@@ -3023,6 +3052,237 @@ function note(el, message) {
   $("#saved").textContent = `${el.dataset.key}: ${message} — not saved`;
 }
 
+/* What the two columns are, at the top of a page that has any local ones. */
+function localLegend(keys) {
+  if (!keys.some((k) => byKey[k] && byKey[k].local_ok)) return "";
+  if (!LOCAL || !LOCAL.available) {
+    return `<p class="cols-legend"><span><b>Global settings</b> only: ` +
+      `${escapeHtml((LOCAL && LOCAL.reason) || "no folder is selected.")} ` +
+      `Then each setting a folder may change gets a second column for it.</span></p>`;
+  }
+  return `<p class="cols-legend"><span><b>Left: Global</b> — the main config.yaml</span>` +
+    `<span class="local"><b>Right: ${escapeHtml(localWho())}</b> — ` +
+    `<code>${escapeHtml(LOCAL.file)}</code>; empty means inherited</span></p>`;
+}
+
+/* ---- local values -------------------------------------------------------
+   The right-hand column of a setting a folder's config.yaml may hold.  A
+   local value is either set -- written into that file on "Save folder
+   settings" -- or not, and then the setting is inherited: the global value
+   (or a folder's above) applies.  Each control says which, without a reset
+   link of its own: an empty box, the "(inherited)" entry of a menu, a tick
+   box that goes inherited → on → off, a list with nothing ticked.  The local
+   controls carry data-lkey rather than data-key, so nothing that wires the
+   global ones touches them. */
+const LOCAL_LISTS = ["pick", "pick-string"];
+
+function withLocal(f) {
+  return !!(f.local_ok && !f.nested_in && LOCAL && LOCAL.available);
+}
+
+/* Named from the frame's state when it has one, which follows a change of
+   mode or folder at once; the schema's copy waits for the next reload. */
+function localWho() {
+  const live = localState();
+  const s = live.available ? live : (LOCAL || {});
+  if (!s.mode) return "Folder";
+  if (s.mode === "alias") return `Folder alias “${s.name}”`;
+  return s.file === "config.yaml" ? "Top picture folder" : `Folder “${s.name}”`;
+}
+
+const hasLocal = (key) => !!LOCAL && Object.prototype.hasOwnProperty.call(LOCAL.values, key);
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function localChanged(key) {
+  if (!LOCAL || !LOCAL.available) return false;
+  const was = Object.prototype.hasOwnProperty.call(LOCAL.saved, key);
+  return was !== hasLocal(key) || (was && !sameJson(LOCAL.saved[key], LOCAL.values[key]));
+}
+const localChangedKeys = () => ALL.filter((f) => f.local_ok && localChanged(f.key)).map((f) => f.key);
+
+function triState(key) {
+  return !hasLocal(key) ? "inherit" : (LOCAL.values[key] ? "on" : "off");
+}
+
+function triBox(f) {
+  const st = triState(f.key);
+  const text = st === "inherit" ? `inherited (${showVal(f, f.value)})` : st;
+  return `<label class="tri${st === "inherit" ? " inherited" : ""}" title="Click to go ` +
+    `inherited → on → off">` +
+    `<input type="checkbox" data-lkey="${escapeHtml(f.key)}" data-lkind="bool" ` +
+    `data-state="${st}"${st === "on" ? " checked" : ""}><span>${escapeHtml(text)}</span></label>`;
+}
+
+function localControl(f) {
+  const key = escapeHtml(f.key);
+  const has = hasLocal(f.key);
+  const v = LOCAL.values[f.key];
+  const inherited = `inherited: ${showVal(f, f.value)}`;
+  switch (f.kind) {
+    case "bool":
+      return triBox(f);
+    case "int":
+    case "number":
+      return `<input type="number" step="${f.kind === "int" ? 1 : "any"}" data-lkey="${key}" ` +
+        `data-lkind="${f.kind}" value="${has ? escapeHtml(v) : ""}" ` +
+        `placeholder="${escapeHtml(inherited)}">`;
+    case "select": {
+      const opts = f.choices
+        ? f.choices.map((c) => ({ name: String(c), label: String(c) }))
+        : optionList(f.options);
+      const current = has ? String(v) : null;
+      return `<select data-lkey="${key}" data-lkind="select"${has ? "" : ` class="inherited"`}>` +
+        `<option value=""${has ? "" : " selected"}>(${escapeHtml(inherited)})</option>` +
+        opts.map((o) => `<option value="${escapeHtml(o.name)}"` +
+          `${o.name === current ? " selected" : ""}>${escapeHtml(o.label)}</option>`).join("") +
+        `</select>`;
+    }
+    case "pick":
+      return localPickList(f, has ? (v || []) : []);
+    case "pick-string":
+      return localPickList(f, has ? String(v || "").toLowerCase().split(/[\s,]+/).filter(Boolean) : []);
+    case "numbers":
+      return `<input type="text" data-lkey="${key}" data-lkind="numbers" ` +
+        `value="${has ? escapeHtml((v || []).join(", ")) : ""}" placeholder="${escapeHtml(inherited)}">`;
+    default:
+      return `<input type="text" data-lkey="${key}" data-lkind="text" ` +
+        `value="${has ? escapeHtml(v ?? "") : ""}" placeholder="${escapeHtml(inherited)}">`;
+  }
+}
+
+/* The local copy of a tick-and-reorder list: inherited while nothing in it is
+   ticked.  An entry with a setting of its own (nested_in) gets that setting's
+   local tick box under it, as the global list does. */
+function localPickList(f, chosen) {
+  const known = optionList(f.options).map((o) => (typeof o === "string" ? { name: o, label: o } : o));
+  const byName = Object.fromEntries(known.map((o) => [o.name, o.label]));
+  const reorder = !!f.ordered;
+  const rows = [
+    ...chosen.filter((n) => n in byName).map((n) => ({ name: n, on: true })),
+    ...known.filter((o) => !chosen.includes(o.name)).map((o) => ({ name: o.name, on: false })),
+  ].map(({ name, on }) => {
+    const sub = ALL.filter((x) => x.nested_in && x.nested_in[0] === f.key && x.nested_in[1] === name
+                                  && x.local_ok)
+      .map((x) => `<div class="sub-pick"><span class="sub-label">` +
+                  `${escapeHtml(x.label)}</span>${triBox(x)}</div>`).join("");
+    return `
+    <li data-name="${escapeHtml(name)}" class="${on ? "on" : ""}">
+      <label><input type="checkbox" ${on ? "checked" : ""}>
+        <span>${escapeHtml(byName[name])}</span></label>
+      ${reorder ? `<button type="button" data-lmove="-1" title="Move up">▲</button>
+      <button type="button" data-lmove="1" title="Move down">▼</button>` : ""}
+      ${sub}
+    </li>`;
+  }).join("");
+  const note = chosen.length ? "" :
+    `<p class="inherit-note">Nothing ticked: inherited (${escapeHtml(showVal(f, f.value))}).</p>`;
+  return `<ol class="caption-list" data-local-list data-lkey="${escapeHtml(f.key)}" ` +
+    `data-array="${f.kind === "pick" ? 1 : 0}"${reorder ? " data-ordered" : ""}>${rows}</ol>${note}`;
+}
+
+/* Files in folders below the selected one that set this too: they win for
+   their own pictures, so the page says so -- which folders, and what. */
+function deeperNote(f) {
+  const below = (LOCAL && LOCAL.deeper && LOCAL.deeper[f.key]) || [];
+  if (!below.length) return "";
+  const lines = below.map((d) => `${d.folder}: ${showVal(f, d.value)}`);
+  const n = below.length;
+  return `<details class="deeper" title="${escapeHtml(lines.join("\n"))}">` +
+    `<summary>Also set in ${n === 1 ? "a sub-folder" : `${n} sub-folders`}, ` +
+    `which wins for its pictures</summary><ul>` +
+    lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("") + `</ul></details>`;
+}
+
+function commitLocal(key, value) {
+  if (!LOCAL) return;
+  if (value === null) delete LOCAL.values[key];
+  else LOCAL.values[key] = clone(value);
+  send("set_config", { key, value, scope: "folder" }).catch(() => {});
+  queueMicrotask(refreshChrome);
+}
+
+function localValue(el) {
+  const text = el.value.trim();
+  switch (el.dataset.lkind) {
+    case "int":
+    case "number": {
+      if (text === "") return null;
+      const n = Number(text);
+      if (Number.isNaN(n)) throw new Error("not a number");
+      return el.dataset.lkind === "int" ? Math.round(n) : n;
+    }
+    case "numbers": {
+      if (text === "") return null;
+      const parts = text.split(",").map((x) => x.trim()).filter(Boolean).map(Number);
+      if (parts.some((n) => Number.isNaN(n))) throw new Error("not a number");
+      return parts;
+    }
+    case "select":
+      return el.value === "" ? null : el.value;
+    default:
+      return text === "" ? null : el.value;
+  }
+}
+
+function wireLocal(root) {
+  root.querySelectorAll('input[data-lkind="bool"]').forEach((box) => {
+    box.indeterminate = box.dataset.state === "inherit";
+    box.onchange = (e) => {
+      e.stopPropagation();
+      const next = { inherit: "on", on: "off", off: "inherit" }[box.dataset.state] || "on";
+      box.dataset.state = next;
+      box.checked = next === "on";
+      box.indeterminate = next === "inherit";
+      const f = byKey[box.dataset.lkey];
+      const label = box.closest(".tri");
+      label.classList.toggle("inherited", next === "inherit");
+      label.querySelector("span").textContent =
+        next === "inherit" ? `inherited (${showVal(f, f.value)})` : next;
+      commitLocal(box.dataset.lkey, next === "inherit" ? null : next === "on");
+    };
+  });
+  root.querySelectorAll("input[data-lkey]:not([data-lkind=bool]), select[data-lkey]")
+    .forEach((el) => {
+      el.onchange = () => {
+        let value;
+        try { value = localValue(el); } catch (err) {
+          el.classList.add("bad");
+          $("#saved").textContent = `${el.dataset.lkey}: ${err.message} — not changed`;
+          return;
+        }
+        el.classList.remove("bad");
+        if (el.tagName === "SELECT") el.classList.toggle("inherited", value === null);
+        el.closest(".lcol").classList.toggle("is-set", value !== null);
+        commitLocal(el.dataset.lkey, value);
+      };
+    });
+  root.querySelectorAll("[data-local-list]").forEach((list) => {
+    const commit = () => {
+      const names = [...list.querySelectorAll("li")]
+        .filter((li) => li.querySelector(":scope > label > input").checked)
+        .map((li) => li.dataset.name);
+      const value = !names.length ? null : (list.dataset.array === "1" ? names : names.join(" "));
+      const note = list.nextElementSibling;
+      if (note && note.classList.contains("inherit-note")) note.hidden = !!names.length;
+      commitLocal(list.dataset.lkey, value);
+    };
+    list.addEventListener("click", (e) => {
+      const move = e.target.closest("[data-lmove]");
+      if (!move) return;
+      const li = move.closest("li");
+      const up = Number(move.dataset.lmove) < 0;
+      const sibling = up ? li.previousElementSibling : li.nextElementSibling;
+      if (!sibling) return;
+      up ? list.insertBefore(li, sibling) : list.insertBefore(sibling, li);
+      commit();
+    });
+    list.addEventListener("change", (e) => {
+      if (e.target.type !== "checkbox" || e.target.dataset.lkind === "bool") return;
+      e.target.closest("li").classList.toggle("on", e.target.checked);
+      commit();
+    });
+  });
+}
+
 /* ---- tick-and-reorder list ----------------------------------------------
    Used for the caption elements, where order is the whole point ("Place ·
    Date" and "Date · Place" are different captions), and for the mat styles
@@ -3153,6 +3413,22 @@ $("#save").onclick = async () => {
     btn.classList.remove("is-busy", "is-done");
     btn.textContent = label;
     btn.disabled = false;
+  }
+};
+$("#save-local").onclick = async () => {
+  const btn = $("#save-local"), label = btn.textContent;
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "Saving…";
+  try {
+    const reply = await api("/api/config/folder", { method: "POST", body: "{}" });
+    await loadSettings();
+    flashStatus(`Saved to ${reply.file}.`);
+  } catch (err) {
+    $("#saved").textContent = `Could not save the folder's settings: ${err.message}`;
+  } finally {
+    btn.textContent = label;
+    renderLocalBar();
   }
 };
 $("#reload").onclick = async () => {
@@ -3497,6 +3773,23 @@ async function shutDownFrame() {
     "Powering off. Wait for the screen to go dark before pulling the plug.";
 }
 
+/* The local half of the save bar: which folder, and whether anything of its
+   is waiting.  From the frame's state, so it is right on every page. */
+const localState = () => ((state && state.folder_settings) || {}).local || {};
+const localPending = () => (localState().pending || 0) > 0;
+function renderLocalBar() {
+  const s = localState();
+  const btn = $("#save-local");
+  if (!btn || btn.textContent === "Saving…") return;
+  btn.textContent = s.mode === "alias" ? "Save folder alias settings" : "Save folder settings";
+  btn.disabled = !s.available;
+  btn.classList.toggle("clean", !localPending());
+  $("#local-name").textContent = s.available
+    ? `${s.mode === "alias" ? "Folder alias" : "Folder"}: ${s.name}` +
+      (localPending() ? ` (${s.pending} waiting)` : "")
+    : (s.reason || "");
+}
+
 function renderRestartNotice() {
   const notice = $("#restart-notice");
   if (!state) return;
@@ -3511,7 +3804,8 @@ function renderRestartNotice() {
     const bar = document.querySelector(sel);
     if (bar) bar.classList.toggle("is-clean", !unsaved);
   }
-  $("#save-state").hidden = !unsaved;
+  $("#save-state").hidden = !unsaved && !localPending();
+  renderLocalBar();
   /* "Saved" and "Waiting to be saved" can never both be true. */
   if (unsaved && $("#saved").textContent === "Saved to the config file.") {
     $("#saved").textContent = "";

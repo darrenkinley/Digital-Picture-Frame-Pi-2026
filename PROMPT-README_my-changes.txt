@@ -13,6 +13,7 @@ its own commit:
   3. Order_1ofN          (+darren3)
   4. HTML-lite           (+darren4)
   5. directory-aliases   (+darren5)
+  6. per-directory-configs-saving (+darren7)
 
 
 BACKGROUND
@@ -56,7 +57,7 @@ WHAT TO DO
       sentence names a Claude model, keep the model name as written.
 
    b. "My changes": a table of the fork's features, one row each: the version
-      suffix (+darren1 to +darren5), a one-line plain description, and the
+      suffix (+darren1 to +darren5, then +darren7), a one-line plain description, and the
       prompt file that adds it:
         +darren1  this README and the prompt files      PROMPT-README_my-changes.txt
         +darren2  a config.yaml in a picture folder changes the settings for
@@ -65,6 +66,8 @@ WHAT TO DO
                   repeat, go back to normal, or stop     PROMPT-Order_1ofN.txt
         +darren4  a simple page for phones at /lite/      PROMPT-HTML-lite.txt
         +darren5  short names (aliases) for long folders PROMPT-directory-aliases.txt
+        +darren7  save a folder's (or folder alias's) own
+                  settings from the Settings page        PROMPT-per-directory-configs-saving.txt
       Then say what the version number means: <Wolfgang's version>+darrenN,
       where N is the last fork feature included. N only goes up when Darren
       adds a feature, never for a new upstream release.

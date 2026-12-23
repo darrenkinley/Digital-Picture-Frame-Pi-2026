@@ -15,6 +15,7 @@ its own commit:
   3. Order_1ofN          (+darren3)
   4. HTML-lite           (+darren4)
   5. directory-aliases   (+darren5)
+  6. per-directory-configs-saving (+darren7)
 This feature does not need any of the others.
 
 
@@ -106,6 +107,9 @@ for the pictures and videos in that folder and every folder below it.
      ones now in force must be prepared again, not shown as it was.
 
 5. The settings page and saving
+   (PROMPT-per-directory-configs-saving.txt, applied later as +darren7,
+   replaces this part: the page then gets a global and a local column and
+   can write a folder's file. Build this part as described here first.)
    - The settings show the values in force for the picture on screen.
    - Each setting a folder's file decides is marked with
      'Set by <file, from the picture root down>. A change here lasts until the

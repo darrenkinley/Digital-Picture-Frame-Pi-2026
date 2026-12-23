@@ -1,0 +1,284 @@
+PROMPT: Saving per-folder settings from the Settings page (fork feature +darren7)
+===================================================================================
+
+You are working in a git clone of picframe3, Wolfgang Männel's digital picture
+frame (https://github.com/sapnho/Digital-Picture-Frame-Pi-2026), checked out at
+his latest release with Darren's earlier fork features already applied. Add the
+feature described below to the code as it is now. His code keeps changing, so
+don't assume any file, function or line is where these notes say it was: find
+the equivalent in the current code and fit the feature into it. Where his
+design has moved on, follow his design.
+
+Order of the fork's features. Apply them one per run, in this order, each as
+its own commit:
+  1. README_my-changes   (+darren1)
+  2. Per-directory-configs (+darren2)
+  3. Order_1ofN          (+darren3)
+  4. HTML-lite           (+darren4)
+  5. directory-aliases   (+darren5)
+  6. per-directory-configs-saving (+darren7)   <- this prompt
+(+darren6 was the prompt files themselves; in a rebuild they come in with 1.)
+
+This feature NEEDS Per-directory-configs (src/picframe3/folder_config.py, or
+whatever reads a config.yaml inside the picture folders). If that isn't there,
+stop and say so. Parts marked [ALIASES] need directory-aliases
+(library.folder_aliases and library.use_only_folder_aliases); skip them if it
+isn't there. Parts marked [1OFN] need Order_1ofN; skip them if it isn't there.
+
+
+REFERENCE IMPLEMENTATION
+------------------------
+The feature already exists in Darren's fork. Read it to understand the intent
+and the edge cases, then write it fresh for the current code. Don't
+cherry-pick or copy whole files: the surrounding code has changed.
+
+  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
+  git fetch darren
+  git log darren/feature/per-directory-configs-saving   # the feature, on 3.39.0
+  git show darren/my-changes:tests/test_folder_saving.py
+
+Look for local_keys, LOCAL_JOBS, LOCAL_MORE_SECTIONS, LOCAL_EXTRA, LOCAL_NEVER
+and NESTED_IN in uischema.py; UNSET, save,
+own, local, pending and overrides_below in folder_config.py; local_target,
+set_folder_setting, save_folder_settings, local_settings and _local_summary in
+app.py; /api/config/folder in control/http.py; and withLocal, localControl,
+localPickList, deeperNote, wireLocal, localLegend and renderLocalBar in
+web/app.js.
+
+
+WHAT THE FEATURE DOES
+---------------------
+Per-directory-configs made the frame read a config.yaml in a picture folder,
+but never write one: a change on the Settings page to a value a folder's file
+decided lasted until a restart. This feature lets the Settings page keep and
+save settings at two levels.
+
+1. Two levels: global and local
+   - Global: the main ~/.config/picframe3/config.yaml, as today.
+   - Local: the config.yaml of the ACTIVE FOLDER. That is the folder the
+     folder filter selects (library.subfolder / "Show only this subfolder").
+     [ALIASES] With library.use_only_folder_aliases on, it is the selected
+     folder alias's folder. That's the same place, since an alias counts as
+     selected when the filter is its folder; the difference is only in the
+     wording ("folder alias" and the alias's name).
+   - Use the same rule as for the order: the filter counts as a folder only
+     when it is that folder's path from the picture root down (or in full)
+     and the folder exists. With no folder selected and exactly one picture
+     root, the active folder is the root itself.
+   - There is no active folder, and the local column is not offered, when:
+     the filter is free text that names no folder; several picture roots and
+     nothing selected; [ALIASES] alias mode with no alias selected; or the
+     folder's config.yaml would be the main configuration file. Each gives a
+     short reason the page shows ("Pick a folder alias on the Library page
+     first.", ""phone" is not one folder: pick one from the menu.").
+   - Nothing changes in how settings APPLY: for the picture on screen, the
+     main config, then every folder's file from the root down to the
+     picture's own folder, the deepest winning; the order settings follow the
+     selected folder. The local column only decides what is written where.
+
+2. Which settings have a local value
+   - Only settings a folder's file may set at all (Per-directory-configs'
+     FOLDER_KEYS and order keys) can have one. Of those:
+   - the settings on the Pacing, Framing, Captions, Video and Screen cards
+     (upstream's "jobs");
+   - everything else of the slideshow and viewer sections too, which is what
+     the "More in ..." rows of Pacing and Framing hold (Ken Burns zoom,
+     portrait pairs, transition_choices, mat_tolerance, blur, the mat's
+     inner colour, border and bevel, text margins, opacity and scrim, font,
+     the clock, the overlay image, the upscale limit, ...), and [ALIASES]
+     viewer.folder_alias_subfolders, which is drawn inside the caption list;
+   - and display.background, under "More in Display" on the Screen card.
+   - EXCEPT viewer.max_decode_megapixels and viewer.shrink_oversized: they
+     keep the Pi from running out of memory on a large picture, which is the
+     frame's business, not one folder's. They stay global only (a folder's
+     file can still set them by hand, as before).
+   - The settings that have one value for the whole frame (slideshow.paused,
+     recent_days, reshuffle_after, shuffle, viewer.no_files_img) can't be
+     local at all, wherever the page draws them.
+   - Keep the list in one place (local_keys() in the schema module) and
+     compute it from the cards and sections, so a setting upstream adds there
+     gets a local value by itself.
+   - Every other card stays global only.
+
+3. What the local column shows
+   - Only the active folder's OWN file. A file in a folder above it is ignored
+     for this purpose, and so is a file deeper down.
+   - A setting that file names shows its value. A setting it doesn't name is
+     inherited, shown empty with the global value as a hint ("inherited:
+     180"). Only settings set locally are shown as local values.
+   - When the Settings page is opened, or the selected folder or the mode
+     changes, the local column is read again from that file. Unsaved local
+     changes are shown on top of it, the way the global column shows unsaved
+     global changes.
+   - A file in a sub-folder of the active folder that sets the same setting
+     wins for its own pictures. The row says so: "Also set in a sub-folder,
+     which wins for its pictures" (or "in 2 sub-folders"), and hovering shows
+     which sub-folders and their values ("Darrens phone: 10"); clicking opens
+     the same list, for touch screens. Look in every folder between the
+     active one and the folders the library knows of, not only those that
+     hold pictures.
+
+4. Changing a local value
+   - Applies at once, like a global change, for the pictures the active
+     folder's file decides for, and is held until it is saved. It is held per
+     file, also for a file that doesn't exist yet. It is dropped when the file
+     changes on disk, on Undo all (upstream's reload), and on a restart.
+     [1OFN] When a 1_of_N pass ends without repeat and the order settings go
+     back to the main config, unsaved local edits of the order settings are
+     dropped too (as Per-directory-configs already did for its held edits).
+   - Values are checked exactly like global ones (same set/coerce/vet path
+     and path checks). A bad one is refused with a log warning, and so is a
+     key that has no local value.
+   - Each control goes back to inherited by itself; no extra "use global" or
+     "reset" control:
+       * number and text boxes: emptied
+       * menus: a first "(inherited: <global value>)" entry
+       * tick boxes: three states, clicked through inherited -> on -> off ->
+         inherited; dimmed with "inherited (<global>)" while inherited
+       * tick-and-reorder lists (transition_choices, fit_choices, mat_style,
+         show_text): inherited while nothing in the local list is ticked,
+         which a note under it says; unticking every entry makes it
+         inherited again. (So a local show_text cannot be "write nothing".)
+   - Over the command API this is set_config with "scope": "folder";
+     "value": null takes the local value away.
+
+5. Every other surface changes global settings only
+   - Home Assistant, MQTT, MCP, the lite page, the keys and buttons, and the
+     Settings page's global column change the main configuration. They no
+     longer change a folder's value. If a folder's file decides that setting
+     for the picture on screen, the screen keeps showing the folder's value
+     (put the folder layers back over the main config after the change).
+   - Remove Per-directory-configs' "a change on the page to a value a file
+     decides is held for that file" behavior; the local column replaces it.
+
+6. Saving
+   - "Save changes" becomes "Save global settings" (writes the main file, as
+     before).
+   - Next to it, "Save folder settings", or "Save folder alias settings" in
+     [ALIASES] alias mode, writes the active folder's config.yaml. Next to the
+     button: "Folder: 2019/Maui" or "Folder alias: 2019 Maui", with "(2
+     waiting)" while local changes wait; or the reason when there's no active
+     folder, and the button is then disabled. The button is dimmed like the
+     global one when nothing is waiting.
+   - Only local-value settings are written: those set are written, those not
+     set are taken out of the file. Everything else already in the file (a
+     setting with no local value such as viewer.max_decode_megapixels, or a
+     section the frame ignores in a folder file) is kept as it was. Comments and layout
+     are not kept. A file left with nothing in it is removed.
+   - Write atomically (temporary file, fsync, rename), like the main file.
+   - Never write a file that can't be read as a mapping (YAML error, or not a
+     mapping at the top): refuse with "fix or delete it first". Never write
+     the main configuration file as a folder file.
+   - A folder that can't be written (permissions, read-only share) is
+     reported on the page: "Could not save the folder's settings: ...".
+   - The write location is always worked out by the frame from the filter,
+     never taken from the browser, and is always inside a picture root.
+   - Endpoint: POST /api/config/folder -> {"ok": true, "file":
+     "2019/Maui/config.yaml"}; 409 when there's no active folder or the file
+     can't be read, 500 when the folder can't be written.
+
+7. The page
+   - A local-value setting under "More in ..." is drawn the same way, also
+     when it is an advanced one shown with "Show advanced settings".
+   - Each local-value setting row has two columns: Global on the left, the
+     local one on the right, each with a small heading ("GLOBAL", "FOLDER
+     ALIAS "2019 MAUI""). For a list, the local list goes under the global
+     one in the same card, after a dashed line, with the same entries and the
+     same reorder buttons. [ALIASES] The local caption list has its own
+     three-state "Attach sub-folder paths" under "Folder alias".
+   - On narrow screens (phones) the two columns are stacked.
+   - A line at the top of each such card page says which is which: "Left:
+     Global — the main config.yaml. Right: Folder alias "2019 Maui" —
+     2019/Maui/config.yaml; empty means inherited." With no active folder it
+     says "Global settings only: <reason>" and the rows have one column.
+   - Global values on the page are the main configuration's, not what a
+     folder's file makes of them for the picture on screen. Keep
+     Per-directory-configs' hint on a row whose value comes from a folder file
+     for the picture on screen, reworded: "The picture on screen uses the
+     value in <file>." Keep the line above the settings, reworded: "The
+     picture on screen, in <folder>, is shown with the main config.yaml, then
+     <file>, ..."
+   - "Waiting to be saved" lists global and local changes separately, the
+     local ones under "Folder alias "2019 Maui" (2019/Maui/config.yaml)",
+     each as "<old> -> <new>", "inherited" for an unset value. A row with a
+     local change is marked changed, and the sidebar's "N changed" counts it.
+   - "Undo all" throws away unsaved global and local changes. "Undo all" and
+     "Restart the frame" are right-aligned in the save bar.
+   - The frame's published state carries the local target and the number of
+     local changes waiting (folder_settings.local), so the save bar is right
+     on every page without reloading the schema. The schema carries the local
+     column ("local": target, values, saved, deeper) and marks each field
+     "local_ok".
+
+
+HOW TO FIT IT IN
+----------------
+- The folder module gets: an UNSET marker for a local value taken away; edits
+  that work for a file not written yet (don't drop them just because the file
+  doesn't exist, and on a file's first read keep edits made before it; only a
+  file that CHANGED on disk drops them); own() (the file as saved), local()
+  (with edits), pending(), save() and overrides_below().
+- The frame gets: local_target(), set_folder_setting(), save_folder_settings(),
+  local_settings() for the schema and a short summary for the state. After a
+  local change, re-apply the folder layers to the screen and run the
+  viewer/slideshow appliers; the display settings are put on screen by the
+  layer switch itself (running the brightness applier would make the folder's
+  brightness the main one's).
+- The schema endpoint uses the main configuration for the global values.
+- On the page, the local controls carry their own attributes (data-lkey, not
+  data-key), so the code that wires the global controls, their dependencies
+  (only_with/instead_of) and their lists never touches them.
+
+
+TESTS
+-----
+Add tests/test_folder_saving.py with upstream's current fixtures, and update
+Per-directory-configs' tests whose old behavior this replaces (a page change
+held for a folder's file, an order picked while a folder decides). Cover:
+- saving writes the set values, takes out the unset ones, keeps what the page
+  can't show, loses comments, and clears the pending edits
+- a file left empty is removed, and a new one is made for a folder without one
+  (an edit for it applies before it is written)
+- a file that can't be read is not overwritten; the main file is never written
+  as a folder file
+- an edit on disk throws away the unsaved edits; edits made before the file's
+  first read are kept
+- settings set deeper down are found, including through a folder between that
+  holds no pictures
+- the local-value settings are the cards', the slideshow and viewer "More in
+  ..." ones and display.background; not the two memory settings, nor the
+  whole-frame ones
+- where local values go in folder mode and [ALIASES] alias mode, and the
+  reasons when there's nowhere
+- a local change arrives as set_config with a scope; a non-local key and a
+  bad value are refused; it doesn't mark the main config unsaved
+- the schema reports the local values, the saved ones and what deeper
+  folders set; POST /api/config/folder writes the file, answers 409 with no
+  active folder and 500 for a folder that can't be written
+- a global change while a folder's file decides keeps the folder's value on
+  screen, and the main file gets the global value
+- [1OFN] a folder that asks for 1_of_N, changed in the local column, goes back
+  at the end of the pass
+
+
+DOCS
+----
+In docs/API.md: set_config's "scope": "folder", POST /api/config/folder, the
+schema's "local" block and state.folder_settings.local. Run
+`python tools/gen_config_docs.py` if any setting's note changed, and commit
+the regenerated docs/CONFIG.md and config/picframe3.example.yaml.
+
+
+VERSION AND COMMIT
+------------------
+- Set the version to <upstream version>+darren7 (for example 3.40.0+darren7)
+  in both pyproject.toml and src/picframe3/__init__.py.
+- Before you finish:
+  * `ruff check src tests` passes
+  * `python tools/gen_config_docs.py` leaves no diff
+  * `pytest -q` passes. If some tests fail, run the same tests on the commit
+    before yours (git worktree, with PYTHONPATH pointing at its src). Any
+    failure that also happens there isn't yours. Report it, don't "fix" it.
+- Commit as one commit: "Save per-folder settings from the Settings page
+  (+darren7)", with a body that summarizes the behavior and anything you had
+  to do differently from the reference because upstream had changed.

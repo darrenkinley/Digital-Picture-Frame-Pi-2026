@@ -13,6 +13,12 @@ the folder filter selects, since the whole playlist then comes out of it.
 
 Leaving the rest alone also makes it safe to start from a copy of the main file, and
 keeps a file that arrived with a synced folder from reconfiguring the Pi.
+
+The settings page can also write one of these files: the selected folder's, or
+the selected folder alias's (:meth:`FolderConfig.save`).  Changes made there
+are held per file until they are saved, and apply at once meanwhile.  Only the
+settings the page offers a local value for are written (``uischema.LOCAL_KEYS``);
+anything else in the file is kept as it was, though its comments are not.
 """
 
 from __future__ import annotations
@@ -29,6 +35,24 @@ from .config import Config, _hints, setting_name
 from .library.playlist import ORDER_MODES
 
 _log = logging.getLogger(__name__)
+
+
+class _Unset:
+    """A local value taken away on the settings page: inherited again."""
+
+    _instance: _Unset | None = None
+
+    def __new__(cls) -> _Unset:
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+#: An edit that takes a setting out of a folder's file.
+UNSET = _Unset()
 
 CONFIG_NAME = "config.yaml"
 
@@ -75,9 +99,11 @@ class FolderConfig:
 
     def __init__(self) -> None:
         self._read: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
-        #: Changes made on the settings page to a value a file decides.  They
-        #: last until that file changes, the configuration is reloaded or the
-        #: frame restarts: the frame never writes into the picture folders.
+        #: Changes made on the settings page to a folder's local values, not
+        #: saved yet, by file.  ``UNSET`` takes a setting out of the file.
+        #: They apply at once, also for a file that does not exist yet, and
+        #: last until they are saved, the file changes on disk, the
+        #: configuration is reloaded or the frame restarts.
         self._edits: dict[str, dict[str, Any]] = {}
 
     def forget(self) -> None:
@@ -86,7 +112,104 @@ class FolderConfig:
         self._edits.clear()
 
     def edit(self, path: str, key: str, value: Any) -> None:
-        self._edits.setdefault(path, {})[key] = copy.deepcopy(value)
+        """Change one local value of *path*, or take it away with ``UNSET``."""
+        self._edits.setdefault(path, {})[key] = (
+            value if value is UNSET else copy.deepcopy(value))
+
+    def own(self, path: str, base: Config) -> dict[str, Any]:
+        """What the file itself says, as saved: nothing of the edits."""
+        return dict(self._settings(path, base) or {})
+
+    def local(self, path: str, base: Config) -> dict[str, Any]:
+        """The file's values with the edits not yet saved on top."""
+        values = {**self.own(path, base), **self._edits.get(path, {})}
+        return {key: value for key, value in values.items() if value is not UNSET}
+
+    def pending(self, path: str) -> dict[str, Any]:
+        """The edits to *path* not yet saved; ``UNSET`` for one taken away."""
+        return dict(self._edits.get(path, {}))
+
+    def save(self, path: str, base: Config, managed: Iterable[str]) -> bool:
+        """Write the local values of *path*, as the settings page shows them.
+
+        Of the settings in *managed*, the ones that have a local value are
+        written and the others taken out of the file.  Everything else in it
+        -- a setting the page offers no local value for, a section of the main
+        file's -- stays as it was, though comments and layout do not survive.
+        A file left with nothing in it is removed.  Returns True when there is
+        a file afterwards.
+
+        Raises ``ValueError`` for a file that cannot be read as a mapping:
+        rewriting that would throw away whatever it held.
+        """
+        import yaml
+
+        if _is_main_file(path, base):
+            raise ValueError(f"{path} is the main configuration file")
+        managed = set(managed)
+        values = {key: value for key, value in self.local(path, base).items()
+                  if key in managed}
+        raw: dict[str, Any] = {}
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    data = yaml.safe_load(fh)
+            except (ValueError, RecursionError, yaml.YAMLError) as exc:
+                raise ValueError(
+                    f"{path} cannot be read ({exc}); fix or delete it first") from exc
+            if data is not None and not isinstance(data, dict):
+                raise ValueError(f"{path} is not laid out like a config.yaml; "
+                                 "fix or delete it first")
+            raw = data or {}
+        for key in managed:
+            section, name = key.split(".", 1)
+            if isinstance(raw.get(section), dict):
+                raw[section].pop(name, None)
+        for key, value in values.items():
+            section, name = key.split(".", 1)
+            if not isinstance(raw.get(section), dict):
+                raw[section] = {}
+            raw[section][name] = _plain(value)
+        raw = {section: values for section, values in raw.items()
+               if not (isinstance(values, dict) and not values)}
+        self._read.pop(path, None)
+        self._edits.pop(path, None)
+        if not raw:
+            if os.path.exists(path):
+                os.remove(path)
+                _log.info("folder settings: %s removed, nothing left in it", path)
+            return False
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            yaml.safe_dump(raw, fh, sort_keys=False, allow_unicode=True,
+                           default_flow_style=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        _log.info("folder settings written to %s: %s", path,
+                  ", ".join(sorted(values)) or "none of the page's")
+        return True
+
+    def overrides_below(self, folder: str, base: Config,
+                        folders: Iterable[str]) -> dict[str, list[tuple[str, Any]]]:
+        """What the files in folders deeper than *folder* set, by setting.
+
+        *folders* are the folders the library knows of; the ones under
+        *folder*, and every folder between, are looked in.  Each setting maps
+        to ``(the folder from *folder* down, its value)`` pairs, nearest first.
+        """
+        folder = os.path.abspath(folder)
+        below: set[str] = set()
+        for path in folders:
+            path = os.path.abspath(path)
+            while path.startswith(folder + "/"):
+                below.add(path)
+                path = os.path.dirname(path)
+        out: dict[str, list[tuple[str, Any]]] = {}
+        for path in sorted(below, key=lambda p: (p.count("/"), p)):
+            for key, value in self.local(os.path.join(path, CONFIG_NAME), base).items():
+                out.setdefault(key, []).append((os.path.relpath(path, folder), value))
+        return out
 
     def drop_edits(self, keys: Iterable[str]) -> None:
         for edits in self._edits.values():
@@ -134,8 +257,12 @@ class FolderConfig:
         for folder in chain:
             path = os.path.join(folder, CONFIG_NAME)
             settings = self._settings(path, base)
-            if settings is not None:
-                out.append((path, {**settings, **self._edits.get(path, {})}))
+            edits = self._edits.get(path)
+            if settings is None and not edits:
+                continue
+            merged = {**(settings or {}), **(edits or {})}
+            out.append((path, {key: value for key, value in merged.items()
+                               if value is not UNSET}))
         return out
 
     def _settings(self, path: str, base: Config) -> dict[str, Any] | None:
@@ -143,8 +270,8 @@ class FolderConfig:
         try:
             stat = os.stat(path)
         except OSError:
+            # Its edits stay: they may be for a file not written yet.
             self._read.pop(path, None)
-            self._edits.pop(path, None)
             return None
         if not os.path.isfile(path) or _is_main_file(path, base):
             return None
@@ -153,10 +280,25 @@ class FolderConfig:
         if known is None or known[0] != stamp:
             # Only when it changed, so a mistake is one warning in the log
             # rather than one for every picture in the folder.
+            if known is not None:
+                # Changed on disk since: what was changed on the page for the
+                # old file is not a change to this one.  A file read for the
+                # first time keeps them -- they were made before it was read.
+                self._edits.pop(path, None)
             known = (stamp, _load(path, base))
             self._read[path] = known
-            self._edits.pop(path, None)
         return known[1]
+
+
+def _plain(value: Any) -> Any:
+    """A value as YAML writes it plainly: lists, not tuples."""
+    if isinstance(value, tuple):
+        return [_plain(v) for v in value]
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
 
 
 def _is_main_file(path: str, base: Config) -> bool:

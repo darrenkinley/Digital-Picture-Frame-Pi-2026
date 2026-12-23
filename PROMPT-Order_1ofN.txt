@@ -16,6 +16,7 @@ its own commit:
   3. Order_1ofN          (+darren3)   <- this prompt
   4. HTML-lite           (+darren4)
   5. directory-aliases   (+darren5)
+  6. per-directory-configs-saving (+darren7)
 This feature works best with Per-directory-configs (a folder's config.yaml can
 ask for 1_of_N). Check whether src/picframe3/folder_config.py, or whatever
 that feature's module ended up being called, exists. If it does, do the parts

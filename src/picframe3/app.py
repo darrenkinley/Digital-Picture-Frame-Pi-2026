@@ -17,9 +17,11 @@ from .config import Config, set_time_locale
 from .control.power import BacklightControl, PowerSchedule
 from .events import Action, Bus, Command, State
 from .folder_config import (
+    CONFIG_NAME,
     FOLDER_KEYS,
     ORDER_KEY,
     ORDER_KEYS,
+    UNSET,
     FolderConfig,
     FolderView,
     selected_folder,
@@ -340,19 +342,169 @@ class PicFrame:
         self._clock_minute = None
 
     def _keep_setting(self, key: str, value: Any) -> None:
-        """Remember a setting just changed in ``config``, where it belongs.
+        """Remember a setting just changed in ``config``: in the main one.
 
-        A value the picture's folder decides is changed for that folder, until
-        its file is edited or the frame restarts.  Anything else is the main
-        configuration's, and waits there to be saved.
+        Every surface but the settings page's local column changes the main
+        configuration, where it waits to be saved -- Home Assistant, MQTT, the
+        lite page, the keys and the page's global column alike.  When a
+        folder's file decides the value for the picture on screen, that value
+        stays on screen: the folder's settings are put back over the main
+        ones.  A folder's own values change through :meth:`set_folder_setting`.
         """
-        source = self._view.sources.get(key)
-        if source is not None:
-            self.folders.edit(source, key, value)
-            return
         if self.config is not self.base_config:
             self.base_config.set(key, value)
         self._config_dirty = True
+        if key in self._view.sources:
+            self.use_settings_for(self.current)
+
+    # ------------------------------------------------------------------
+    # Local settings: the selected folder's own config.yaml
+    # ------------------------------------------------------------------
+    def local_target(self) -> dict[str, Any]:
+        """Where the settings page's local values go, or why there is nowhere.
+
+        The selected folder: the one the folder filter names, which is also
+        the selected folder alias's folder when ``use_only_folder_aliases`` is
+        on.  ``available`` is False, with a ``reason``, when no folder is
+        selected that a file could be written to.
+        """
+        library = self.base_config.library
+        aliases_mode = bool(library.use_only_folder_aliases)
+        filters = getattr(self.playlist, "filters", None)
+        subfolder = (filters.subfolder if filters is not None else library.subfolder) or ""
+        roots = list(library.picture_folders or [])
+        folder = selected_folder(roots, subfolder)
+        out: dict[str, Any] = {"available": False, "mode": "alias" if aliases_mode else "folder",
+                               "name": "", "folder": "", "file": "", "path": "", "reason": ""}
+        alias = ""
+        if folder is not None:
+            for entry in self.folder_aliases():
+                if os.path.abspath(entry["path"]) == folder:
+                    alias = entry["name"]
+                    break
+        if aliases_mode and not alias:
+            out["reason"] = "Pick a folder alias on the Library page first."
+            return out
+        tops = [os.path.abspath(os.path.expanduser(r)) for r in roots]
+        if folder in tops and subfolder.strip("/ ") and folder != os.path.abspath(
+                os.path.expanduser(subfolder)):
+            # selected_folder's answer for text that names no folder: the
+            # pictures all come from the one picture folder, but that is not
+            # the folder somebody picked.
+            folder = None
+        if folder is None:
+            out["reason"] = ("Pick a folder on the Library page first."
+                             if not subfolder.strip("/ ") else
+                             f"“{subfolder}” is not one folder: pick one from the menu.")
+            return out
+        root = max((t for t in tops if folder == t or folder.startswith(t + "/")),
+                   key=len, default=folder)
+        relative = "" if folder == root else os.path.relpath(folder, root)
+        path = os.path.join(folder, CONFIG_NAME)
+        main = self.base_config.source_path
+        if main and os.path.realpath(main) == os.path.realpath(path):
+            out["reason"] = "That folder's config.yaml is the main configuration file."
+            return out
+        out.update(available=True, path=path, folder=relative,
+                   name=alias if aliases_mode else (relative or "the top picture folder"),
+                   file=os.path.join(relative, CONFIG_NAME) if relative else CONFIG_NAME)
+        return out
+
+    def set_folder_setting(self, key: str, value: Any) -> None:
+        """Change one local value of the selected folder; None takes it away.
+
+        Held until :meth:`save_folder_settings`, and in force at once for the
+        pictures that folder's file decides for.
+        """
+        target = self.local_target()
+        if not target["available"]:
+            _log.warning("no folder to keep %s for: %s", key, target["reason"])
+            return
+        if key not in uischema.local_keys():
+            _log.warning("%s has no folder value", key)
+            return
+        if value is None:
+            kept: Any = UNSET
+        else:
+            problem = uischema.check_path_setting(key, value, self.base_config)
+            if problem:
+                _log.warning("refusing %s for %s: %s", key, target["file"], problem)
+                return
+            try:
+                kept = Config().set(key, value)
+            except (KeyError, ValueError, TypeError) as exc:
+                _log.warning("cannot set %s for %s: %s", key, target["file"], exc)
+                return
+            if key == ORDER_KEY and kept not in ORDER_MODES:
+                _log.warning("cannot set %s for %s: not an order", key, target["file"])
+                return
+        self.folders.edit(target["path"], key, kept)
+        _log.info("folder setting %s %s = %s (not saved yet)", target["file"], key,
+                  "inherited" if kept is UNSET else repr(kept))
+        self._local_changed(key)
+
+    def _local_changed(self, key: str | None = None) -> None:
+        """Make the screen match the folders' values after one changed."""
+        self.use_settings_for(self.current)
+        keys = [key] if key else sorted(uischema.local_keys())
+        sections = {k.split(".", 1)[0] for k in keys}
+        # The display's are put on screen by use_settings_for itself; the
+        # appliers would make the folder's brightness the main one's.
+        for section in sections & {"viewer", "slideshow"}:
+            self.applier.apply(next(k for k in keys if k.startswith(section + ".")))
+        self._settings_serial += 1
+        self._dirty = True
+        self._publish()
+
+    def save_folder_settings(self) -> str:
+        """Write the selected folder's local values into its config.yaml.
+
+        Returns the file, as the page names it.  Raises ``ValueError`` when
+        there is no folder to write to, or its file cannot be rewritten safely,
+        and ``OSError`` when the folder cannot be written.
+        """
+        target = self.local_target()
+        if not target["available"]:
+            raise ValueError(target["reason"])
+        self.folders.save(target["path"], self.base_config, uischema.local_keys())
+        self._local_changed()
+        return target["file"]
+
+    def _local_summary(self) -> dict[str, Any]:
+        """For the page's buttons: where local values would go, and how many
+        changes to them are waiting to be saved."""
+        target = self.local_target()
+        pending = 0
+        if target["available"]:
+            saved = self.folders.own(target["path"], self.base_config)
+            for key, value in self.folders.pending(target["path"]).items():
+                if (value is UNSET and key in saved) or (
+                        value is not UNSET and saved.get(key, UNSET) != value):
+                    pending += 1
+        return {key: target[key] for key in ("available", "mode", "name", "file", "reason")
+                } | {"pending": pending}
+
+    def local_settings(self) -> dict[str, Any]:
+        """The settings page's local column: the selected folder's own file.
+
+        ``values`` are what the page shows (the file with the changes not yet
+        saved), ``saved`` what the file says, and ``deeper`` what files in
+        folders below it set for the same settings -- they win for their
+        pictures, and the page says so.
+        """
+        target = self.local_target()
+        out: dict[str, Any] = {**target, "values": {}, "saved": {}, "deeper": {}}
+        if not target["available"]:
+            return out
+        keys = uischema.local_keys()
+        path, base = target["path"], self.base_config
+        out["values"] = {k: v for k, v in self.folders.local(path, base).items() if k in keys}
+        out["saved"] = {k: v for k, v in self.folders.own(path, base).items() if k in keys}
+        folders = [p for p, _count in self.library.folders()] if self.library else []
+        below = self.folders.overrides_below(os.path.dirname(path), base, folders)
+        out["deeper"] = {k: [{"folder": f, "value": v} for f, v in pairs]
+                         for k, pairs in below.items() if k in keys}
+        return out
 
     def setting_sources(self) -> dict[str, str]:
         """The settings the picture's folders decide, and the file that does."""
@@ -1283,7 +1435,11 @@ class PicFrame:
             self._keep_setting("viewer.show_clock", self.config.viewer.show_clock)
             self._dirty = True
         elif action is Action.SET_CONFIG:
-            self._apply_setting(payload.get("key", ""), payload.get("value"))
+            if payload.get("scope") == "folder":
+                # The settings page's local column: the selected folder's own.
+                self.set_folder_setting(str(payload.get("key", "")), payload.get("value"))
+            else:
+                self._apply_setting(payload.get("key", ""), payload.get("value"))
         elif action is Action.SET_FILTERS:
             self.set_filters(payload)
             self.playlist.start_again()         # the same folder, picked again
@@ -2401,6 +2557,7 @@ class PicFrame:
                 "folder": self._view.folder,
                 "files": [self._view.label(path) for path in self._view.files],
                 "serial": self._settings_serial,
+                "local": self._local_summary(),
             },
             can_restart=True,
             can_shutdown=self.can_power_off(),

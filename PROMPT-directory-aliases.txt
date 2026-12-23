@@ -16,6 +16,7 @@ its own commit:
   3. Order_1ofN          (+darren3)
   4. HTML-lite           (+darren4)
   5. directory-aliases   (+darren5)   <- this prompt
+  6. per-directory-configs-saving (+darren7)
 This feature doesn't need the others. If the lite page
 (src/picframe3/lite/ and the /lite/ route) exists, also do the part marked
 [LITE].

@@ -349,13 +349,18 @@
          should never make you scroll back to find the button that keeps what
          you just changed. -->
     <div class="save-bar is-clean">
-      <button class="save" id="save" type="button">Save changes</button>
-      <button class="undo" id="reload" type="button"
-              title="Throw away what is not saved and read the config file again">Undo all</button>
-      <button class="undo" id="restart" type="button"
-              title="Stop the frame and start it again">Restart the frame</button>
+      <button class="save" id="save" type="button"
+              title="Write the global settings into the main config.yaml">Save global settings</button>
+      <button class="save" id="save-local" type="button" disabled
+              title="Write the local settings into the selected folder's own config.yaml">Save folder settings</button>
+      <span class="msg local-name" id="local-name"></span>
       <span class="msg" id="save-state" hidden><span class="sq" aria-hidden="true"></span>Waiting to be saved</span>
       <span class="msg" id="saved" role="status"></span>
+      <span class="spacer"></span>
+      <button class="undo" id="reload" type="button"
+              title="Throw away what is not saved, global and local, and read the config files again">Undo all</button>
+      <button class="undo" id="restart" type="button"
+              title="Stop the frame and start it again">Restart the frame</button>
     </div>
   </section>
 </main>

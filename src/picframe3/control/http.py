@@ -658,12 +658,35 @@ class HttpServer:
                                          viewer.date_format)
             names = await _in_thread(self.app.folder_choices)
             aliases = await _in_thread(self._alias_options)
-            return schema(self.app.config,
+            local = await _in_thread(self.app.local_settings)
+            # The global column is the main configuration's, not what a
+            # folder's file makes of it for the picture on screen.
+            return schema(self.app.base_config,
                           extra_options={"folders": options, "locales": languages,
                                          "folder-names": [{"name": n, "label": n}
                                                           for n in names],
                                          "aliases": aliases},
-                          folder_files=self.app.setting_sources())
+                          folder_files=self.app.setting_sources(),
+                          local=local)
+
+        @api.post("/api/config/folder", dependencies=guard)
+        async def save_folder_config():
+            """Write the selected folder's (or folder alias's) local values.
+
+            Into that folder's config.yaml; the settings page's "Save folder
+            settings".  Only the settings the page offers a local value for
+            are written, and anything else in the file is kept.
+            """
+            await asyncio.sleep(0.2)     # let changes sent just before land first
+            try:
+                written = self.app.save_folder_settings()
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except OSError as exc:
+                raise HTTPException(
+                    500, f"cannot write {exc.filename or 'the file'}: "
+                         f"{exc.strerror or exc}") from exc
+            return {"ok": True, "file": written}
 
         @api.patch("/api/config", dependencies=guard)
         async def patch_config(body: dict, persist: bool = Query(False)):
