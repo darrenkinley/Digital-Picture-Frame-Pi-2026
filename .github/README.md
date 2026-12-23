@@ -14,9 +14,9 @@ an untouched copy of Wolfgang's code.
 | +darren3 | "1 of N" order: one picture at random from every N, then repeat, go back to normal, or stop |
 | +darren4 | A simple page for phones at `/lite/` |
 | +darren5 | Short names (aliases) for long folder names, also written in the caption |
+| +darren6 | Claude.ai PROMPT files that rebuild teh fork |
 | +darren7 | Saving a folder's own settings from the Settings page, next to the global ones |
 
-+darren6 added the prompt files that rebuild the fork.
 A version such as `3.39.0+darren7` means Wolfgang's 3.39.0 with my features up
 to +darren7.
 
