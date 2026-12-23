@@ -16,6 +16,12 @@
   --primary-text: #ffffff;
   --link: #ae1800;
   --error: #8c1c14;
+  /* As on the full page */
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --ok: #1f7a4d;
+  --danger: #b42318;
+  --radius: 12px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,6 +34,10 @@
     --primary-text: #171514;
     --link: #ff8a73;
     --error: #ff9d92;
+    --accent: #8f8aff;
+    --accent-ink: #0e1018;
+    --ok: #49c98a;
+    --danger: #ff8d84;
   }
 }
 
@@ -42,7 +52,12 @@ body {
   font: 17px/1.4 "Archivo", system-ui, sans-serif;
 }
 header, main { max-width: 1200px; margin: 0 auto; padding: 14px 16px; }
-header { display: flex; justify-content: space-between; gap: 16px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.brand { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-width: 0; }
+#display-info { color: var(--muted); font-size: 13px; }
+/* Green while the frame runs, red when it does not, as on the full page. */
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); align-self: center; }
+.dot.on { background: var(--ok); }
 #status, #details { color: var(--muted); }
 
 /* The picture */
@@ -53,10 +68,14 @@ header { display: flex; justify-content: space-between; gap: 16px; }
   height: 42svh;
   background: #171514;
   color: #f3f2f2;
+  border-radius: var(--radius);
+  overflow: hidden;                 /* the picture takes the round corners too */
 }
 .stage img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .stage p { padding: 16px; text-align: center; }
-h1 { margin: 12px 0 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+.kicker { display: block; margin-top: 12px; font-size: 11px; font-weight: 600;
+          letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+h1 { margin: 2px 0 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
 #details { margin: 2px 0 0; min-height: 1.4em; overflow-wrap: anywhere; }
 
 /* The controls */
@@ -68,7 +87,7 @@ button, select {
   min-height: 52px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
   font: inherit;
@@ -78,6 +97,7 @@ select:disabled { opacity: .5; }
 button { font-weight: 600; cursor: pointer; }
 button:active { opacity: .6; }
 button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 label { display: flex; justify-content: space-between; margin-top: 8px; }
 input[type="range"] { width: 100%; height: 36px; margin: 0; accent-color: var(--text); }
@@ -99,6 +119,7 @@ dialog {
   margin: auto;
   padding: 0;
   border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--bg);
   color: var(--text);
   overscroll-behavior: contain;
@@ -124,7 +145,7 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
   min-height: 52px;
   padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
   font: inherit;

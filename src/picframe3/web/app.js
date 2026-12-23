@@ -166,8 +166,9 @@ function render(next) {
     $("#preview").hidden = true;
     $("#preview-empty").hidden = false;
     $("#preview-empty").textContent = state.stopped
-      ? "1 of N has finished and the screen is black. Select another folder or " +
-        "order, or press Next to show the same pictures again."
+      ? "1 of N has finished" + (state.display_on ? "" : " and the screen is off") +
+        ". Select another folder or order, or press Next to show the same " +
+        "pictures again."
       : "No picture yet";
     currentId = null;
     const stage = $("#preview").closest(".stage");
@@ -219,9 +220,17 @@ function render(next) {
     };
   });
 
-  $("#pause").textContent = state.paused ? "Resume" : "Pause";
-  $("#power").textContent = state.display_on ? "Screen off" : "Screen on";
-  $("#caption").textContent = state.show_info ? "Hide caption" : "Show caption";
+  // The buttons say how things are; a click changes it. Paused and a dark
+  // screen are filled with the accent so they stand out.
+  $("#pause").textContent = state.paused ? "Paused" : "Pause";
+  $("#pause").title = state.paused ? "Paused: click to carry on" : "Pause the slideshow";
+  $("#pause").classList.toggle("btn-primary", !!state.paused);
+  $("#power").textContent = state.display_on ? "Screen: ON" : "Screen: OFF";
+  $("#power").title = state.display_on ? "Click to switch the screen off" : "Click to switch the screen on";
+  $("#power").classList.toggle("btn-primary", !state.display_on);
+  $("#caption").textContent = state.show_info ? "Captions: ON" : "Captions: OFF";
+  $("#caption").title = state.show_info ? "Click to hide the caption"
+    : "Click to write the date, place and title over the picture";
 
   if (!dragging) {
     brightness.value = Math.round((state.brightness ?? 1) * 100);

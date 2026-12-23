@@ -123,8 +123,9 @@ class State:
     #: working through the library evenly.
     playlist_round: int = 1
     playlist_remaining: int = 0
-    #: A ``1_of_N`` pass has ended with ``1_of_N_then_stop`` on: the screen is
-    #: black until something else is selected.
+    #: A ``1_of_N`` pass has ended with ``1_of_N_then_stop`` on: the screen
+    #: shows a finished message, then goes off, until something else is
+    #: selected.
     stopped: bool = False
     #: Which pictures are in the running: folder, tags, place, dates.  Part of
     #: the state document rather than a separate topic because every surface

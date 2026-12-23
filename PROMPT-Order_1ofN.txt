@@ -65,14 +65,22 @@ end of the list. N = 1 shows every picture in sorted order.
               carries on with that. If the main file itself says 1_of_N,
               that means starting again.
    - 1_of_N_then_stop: boolean, default false. Label "1 of N then stop". At
-     the end of the list the screen fades to black and stays black, also
-     after a restart. The frame keeps running, so the web page, MQTT/Home
-     Assistant and the rest still work. The stop ends when another folder,
+     the end of the list the screen fades to a message, "All the pictures
+     have been shown / Pick another folder, or press Next to start again",
+     and after one slide interval the frame switches the screen off. It stays
+     stopped, also after a restart. Whenever the screen is switched on again
+     (by hand, the motion sensor or the end of the night schedule) the
+     message shows for one more interval and the screen goes off again. The
+     frame keeps running, so the web page, MQTT/Home Assistant and the rest
+     still work. The stop ends when another folder,
      filter or order is selected, or the same folder is selected again, or
-     Next is pressed (which shows the same list again from the top). Showing
-     one picture by hand (from the library) while stopped shows that one
-     picture, then black again. Going back (Previous) from black shows the
-     last picture again. If both switches are on, then_stop wins.
+     Next is pressed (which shows the same list again from the top). Any of
+     these switches the screen back on if the finish switched it off -- but
+     not if somebody or the night schedule did, and not during the
+     schedule's off hours. Showing one picture by hand (from the library)
+     while stopped shows that one picture, then the message again. Going
+     back (Previous) from the message shows the last picture again. If both
+     switches are on, then_stop wins.
    - The names start with a digit, which Python doesn't allow as an attribute.
      Keep the names exactly 1_of_N, 1_of_N_repeat and 1_of_N_then_stop in the
      YAML file, on the page, in dotted keys (slideshow.1_of_N), in MQTT and in
@@ -118,8 +126,9 @@ end of the list. N = 1 shows every picture in sorted order.
      current page.
    - The card summary shows the order as "1 of every N, repeating", "1 of
      every N, once" or "1 of every N, then stop".
-   - The published state includes stopped: true while the screen is black
-     because of then_stop.
+   - The published state includes stopped: true while the frame has stopped
+     because of then_stop, whether the screen is still on or off. The web
+     page and the lite page say "...and the screen is off" once it is.
 
 4. [PER-DIR] Per folder
    - slideshow.1_of_N, 1_of_N_repeat and 1_of_N_then_stop follow the selected
@@ -138,10 +147,16 @@ HOW TO FIT IT IN
   Keep the 1_of_N logic in clearly separated methods there.
 - The end-of-pass "go back to the main config" logic needs the frame. Give the
   playlist an on_finished callback that the frame sets.
-- The black screen: when the playlist returns nothing because it stopped, the
-  slideshow controller shows a black slide (fade), hides the info overlay,
-  publishes state, and checks again about once a second. Asking costs nothing
-  while stopped. It must not show upstream's "no pictures" placeholder.
+- The finished screen: when the playlist returns nothing because it stopped,
+  the slideshow controller shows the message (drawn with media.placeholder,
+  never the no_files_img picture), hides the info overlay, publishes state,
+  and checks again about once a second. Asking costs nothing while stopped.
+  It must not show upstream's "No pictures yet" placeholder. On that check,
+  with the screen lit, it starts a one-interval timer, and when that runs out
+  it calls the frame's set_display(False) and remembers that it was the one
+  who darkened the screen. The render loop doesn't advance with the screen
+  off, so a setting change that only reschedules (a new order) must switch
+  the screen back on itself, or nothing would happen until somebody did.
   Selecting something (a filter change, the order setting, the same folder
   again, Next) calls a start_again() that only acts if the playlist had
   stopped.
@@ -164,8 +179,11 @@ Add tests/test_one_of_n.py, using upstream's current fixtures. Cover at least:
 - [PER-DIR] a folder can ask for it; a restart and a reload keep it
 - the slideshow goes through the end
 - then_stop ends the list and wins over repeat; what ends the stop; looking at
-  one picture while stopped; the frame goes black and comes back; the black
-  screen really is black (pixels); [PER-DIR] a folder can ask to stop; the
+  one picture while stopped; the frame stops and comes back; the finished
+  screen shows the message (pixels); the screen goes off after the message
+  and comes on again with Next, the same folder or a new order; a screen
+  switched on by hand shows the message then goes off; a screen switched off
+  by somebody else stays off; [PER-DIR] a folder can ask to stop; the
   stop survives a restart of the frame
 
 

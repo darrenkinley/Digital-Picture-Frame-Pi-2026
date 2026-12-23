@@ -86,11 +86,13 @@ slideshow:
   # says 1_of_N, that means starting again.
   1_of_N_repeat: false
   # Only used when the order is 1_of_N. At the end of the list the screen
-  # goes black and no more pictures or videos are shown, also after a
-  # restart. The frame keeps running, so this page, Home Assistant and the
+  # says that all the pictures have been shown, then turns off after one
+  # slide interval, and no more pictures or videos are shown, also after a
+  # restart. Switching the screen on shows the message again for one
+  # interval. The frame keeps running, so this page, Home Assistant and the
   # rest still work: select another folder, filter or order to go on, or
-  # press Next to show the same list again. If this and 1_of_N_repeat are
-  # both on, this one wins.
+  # press Next to show the same list again: that switches the screen back
+  # on. If this and 1_of_N_repeat are both on, this one wins.
   1_of_N_then_stop: false
   recent_days: 7          # Pictures newer than this are shown first in each shuffle round.
   reshuffle_after: 1      # Complete passes over the library before the order is shuffled again.

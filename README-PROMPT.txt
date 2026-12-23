@@ -44,9 +44,9 @@ example 3.40.0+darren3, and making one commit.
      A new picture order, "1 of N". The pictures are sorted by folder and
      name, and one is picked at random from every N in a row. At the end of
      the list the frame can start again (1_of_N_repeat), go back to the
-     normal settings, or go black and stop (1_of_N_then_stop) until something
-     else is picked. Works best with feature 2 applied first, so a folder's
-     config.yaml can ask for it.
+     normal settings, or say so and switch the screen off (1_of_N_then_stop)
+     until something else is picked. Works best with feature 2 applied
+     first, so a folder's config.yaml can ask for it.
 
   4. PROMPT-HTML-lite.txt  -> +darren4
      A simple web page for phones at /lite/: the picture, Previous / Pause /

@@ -134,13 +134,28 @@ function draw(next) {
   state = next;
   const picture = state.current || {};
 
-  $("status").textContent = !state.display_on ? "Screen is off"
-    : state.paused ? "Paused" : "Playing";
-  $("pause").textContent = state.paused ? "Resume" : "Pause";
-  $("caption").textContent = state.show_info ? "Hide caption" : "Show caption";
+  // The frame's name and screen, as on the full page.
+  const d = state.display || {};
+  $("live").classList.toggle("on", !!state.running);
+  const brand = d.hostname || "Picture Frame";
+  if ($("brand-name").textContent !== brand) {
+    $("brand-name").textContent = brand;
+    document.title = d.hostname ? `${d.hostname} \u00b7 Picture Frame` : "Picture Frame";
+  }
+  $("display-info").textContent = d.width
+    ? `${d.screen ? `Screen ${d.screen} · ` : ""}${d.width}×${d.height} · ${d.refresh_hz}Hz · ${d.backend}`
+    : "";
+
+  // The buttons say how things are; a tap changes it. Paused and a dark
+  // screen are filled with the accent so they stand out.
+  $("status").textContent = !state.display_on ? "Screen is off" : state.paused ? "" : "Playing";
+  $("pause").textContent = state.paused ? "Paused" : "Pause";
+  $("pause").classList.toggle("on", !!state.paused);
+  $("caption").textContent = state.show_info ? "Captions: ON" : "Captions: OFF";
   $("caption").dataset.action = state.show_info ? "info_hide" : "info_show";
   $("shutdown").hidden = !state.can_shutdown;
-  $("power").textContent = state.display_on ? "Screen off" : "Screen on";
+  $("power").textContent = state.display_on ? "Screen: ON" : "Screen: OFF";
+  $("power").classList.toggle("on", !state.display_on);
 
   // The file's time is in the address because ids are reused after a rescan.
   const url = picture.id
@@ -152,7 +167,8 @@ function draw(next) {
   }
   $("empty").hidden = !!url;
   $("empty").textContent = state.stopped
-    ? "All the pictures have been shown. Pick another folder, or press Next to start again."
+    ? "All the pictures have been shown" + (state.display_on ? "" : " and the screen is off") +
+      ". Pick another folder, or press Next to start again."
     : "No picture yet";
 
   $("title").textContent = picture.title || picture.basename || "—";
