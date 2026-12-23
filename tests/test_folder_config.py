@@ -160,28 +160,34 @@ def test_settings_follow_the_picture_on_screen(frame, pics):
 
 
 @needs_gl
-def test_changes_go_to_whoever_decides_the_value(frame, pics):
+def test_global_changes_go_to_the_main_file_and_local_ones_to_the_folder(frame, pics):
     _write(pics / "a", "slideshow:\n  interval: 30\n")
     _show(frame, pics / "a/two.jpg")
 
-    frame._apply_setting("slideshow.interval", 20)       # the folder's
-    assert frame.config.slideshow.interval == 20
-    assert frame.state().unsaved_changes is False
-    frame._apply_setting("viewer.text_size", 50)         # the main file's
+    frame._apply_setting("slideshow.interval", 20)       # the global column, HA, MQTT
+    assert frame.config.slideshow.interval == 30, "the folder's still decides on screen"
+    assert frame.base_config.slideshow.interval == 20
     assert frame.state().unsaved_changes is True
+
+    frame.set_filters({"subfolder": "a"})
+    frame.set_folder_setting("slideshow.interval", 25)   # the local column
+    assert frame.config.slideshow.interval == 25, "at once"
+    assert frame.state().folder_settings["local"]["pending"] == 1
+    assert (pics / "a/config.yaml").read_text() == "slideshow:\n  interval: 30\n"
+    assert frame.save_folder_settings() == "a/config.yaml"
+    assert (pics / "a/config.yaml").read_text() == "slideshow:\n  interval: 25.0\n"
+    assert frame.state().folder_settings["local"]["pending"] == 0
     frame.save_config()
 
     _show(frame, pics / "b/three.jpg")
-    assert (frame.config.slideshow.interval, frame.config.viewer.text_size) == (100, 50)
+    assert frame.config.slideshow.interval == 20
     _show(frame, pics / "a/two.jpg")
-    assert (frame.config.slideshow.interval, frame.config.viewer.text_size) == (20, 50)
+    assert frame.config.slideshow.interval == 25
+    assert Config.from_file(frame.base_config.source_path).slideshow.interval == 20
 
-    saved = Config.from_file(frame.base_config.source_path)
-    assert (saved.slideshow.interval, saved.viewer.text_size) == (100, 50)
-    assert (pics / "a/config.yaml").read_text() == "slideshow:\n  interval: 30\n"
-
+    frame.set_folder_setting("slideshow.interval", 5)
     frame._reload_config()                               # back to what the files say
-    assert frame.config.slideshow.interval == 30
+    assert frame.config.slideshow.interval == 25
 
 
 @needs_gl
@@ -211,11 +217,19 @@ def test_the_settings_page_shows_the_folders_values(frame, pics):
                         base_url="http://127.0.0.1:9000")
     page = client.get("/api/config/schema").json()
     by_key = {f["key"]: f for s in page["sections"] for f in s["fields"]}
-    assert by_key["slideshow.interval"]["value"] == 30
+    assert by_key["slideshow.interval"]["value"] == 100, "the global column: the main one"
     assert by_key["slideshow.interval"]["folder_file"] == "a/config.yaml"
     assert by_key["viewer.fit"]["folder_file"] is None
     pacing = next(j for j in page["jobs"] if "slideshow.interval" in j["fields"])
-    assert "30" in pacing["state"]
+    assert "100" in pacing["state"]
+    assert page["local"]["available"] and page["local"]["file"] == "config.yaml", \
+        "no folder selected: the top picture folder"
+    assert page["local"]["values"] == {}
+
+    frame.set_filters({"subfolder": "a"})
+    page = client.get("/api/config/schema").json()
+    assert page["local"]["file"] == "a/config.yaml" and page["local"]["name"] == "a"
+    assert page["local"]["values"] == page["local"]["saved"] == {"slideshow.interval": 30}
 
 
 @needs_gl
@@ -275,16 +289,18 @@ def test_the_order_follows_the_selected_folder(frame, pics):
 
 
 @needs_gl
-def test_an_order_picked_while_a_folder_decides_stays_with_the_folder(frame, pics):
+def test_an_order_picked_while_a_folder_decides_is_the_main_one(frame, pics):
     _write(pics / "a", "slideshow:\n  order: name\n")
     frame.set_filters({"subfolder": "a"})
-    frame._apply_setting("slideshow.order", "date_asc")
-    assert frame.playlist.order == "date_asc"
+    frame._apply_setting("slideshow.order", "date_asc")     # Home Assistant, say
+    assert frame.playlist.order == "name", "the folder's file still decides"
     frame.set_filters({"subfolder": ""})
-    assert frame.playlist.order == "shuffle"
-    assert frame.library.get_state("playlist_order")["order"] == "shuffle"
-    frame.set_filters({"subfolder": "a"})
     assert frame.playlist.order == "date_asc"
+    assert frame.library.get_state("playlist_order")["order"] == "date_asc"
+    frame.set_filters({"subfolder": "a"})
+    assert frame.playlist.order == "name"
+    frame.set_folder_setting("slideshow.order", "date_desc")  # the local column
+    assert frame.playlist.order == "date_desc"
 
 
 @needs_gl

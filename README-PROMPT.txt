@@ -38,7 +38,7 @@ example 3.40.0+darren3, and making one commit.
      interval or another mat style for one holiday. The deepest file wins. The
      playlist order follows the folder selected in "Show only this subfolder".
      The Settings page shows which file set a value. The frame never writes
-     into picture folders.
+     into picture folders (until feature 6).
 
   3. PROMPT-Order_1ofN.txt  -> +darren3
      A new picture order, "1 of N". The pictures are sorted by folder and
@@ -63,14 +63,25 @@ example 3.40.0+darren3, and making one commit.
      alias holding the picture, optionally with its sub-folder path
      ("2019 Maui / Darrens phone").
 
-Apply them in this order. Features 3, 4 and 5 check whether the earlier ones
+  6. PROMPT-per-directory-configs-saving.txt  -> +darren7
+     The Settings page can save a folder's own config.yaml. On the Pacing,
+     Framing (their "More" settings included), Captions, Video and Screen
+     pages, every setting a folder may change gets two columns: the global
+     value (the main config.yaml) and the local one, for the selected
+     folder or, with "Use only Folder Aliases" on, the selected folder
+     alias. The two memory limits for large pictures stay global. "Save
+     global settings" and "Save folder settings" write one or the other. A
+     setting set deeper down, in a sub-folder's own file, is pointed out.
+     Needs feature 2.
+
+Apply them in this order. Features 3 to 6 check whether the earlier ones
 are present and skip the parts that need them, but the full set is only
 tested in order.
 
-On my-changes the prompt files themselves were the last thing added, as
-+darren6 (version 3.39.0+darren6). In a rebuild they come in with prompt 1
+On my-changes the prompt files themselves were added as +darren6 (version
+3.39.0+darren6), before feature 6. In a rebuild they come in with prompt 1
 instead, so there is no separate step for them, and a full rebuild ends at
-+darren5.
++darren7.
 
 
 HOW TO APPLY THEM TO A NEW RELEASE OF WOLFGANG'S CODE
@@ -110,6 +121,7 @@ From inside ~/bin/Digital-Picture-Frame-Pi-2026:
      Apply PROMPT-Order_1ofN.txt
      Apply PROMPT-HTML-lite.txt
      Apply PROMPT-directory-aliases.txt
+     Apply PROMPT-per-directory-configs-saving.txt
 
    A fresh Claude Code session (or /clear) for each prompt keeps it focused.
 
@@ -118,7 +130,7 @@ From inside ~/bin/Digital-Picture-Frame-Pi-2026:
      git push -u origin darren-3.40.0
      bash packaging/install.sh
 
-   picframe3 --version should now say 3.40.0+darren5.
+   picframe3 --version should now say 3.40.0+darren7.
 
 If git refuses the push with a message about the "workflow" scope, Wolfgang
 changed a file in .github/workflows. Run this once and push again:

@@ -1230,12 +1230,41 @@ def jobs(config) -> list[dict[str, Any]]:
 
 
 
+#: The cards whose settings have a local value as well as the main one: what
+#: the selected folder's (or folder alias's) own config.yaml says -- of those,
+#: only the ones a folder's file may set at all.
+LOCAL_JOBS = ("pacing", "framing", "captions", "video", "screen")
+#: The sections whose "More in ..." settings have one too: the rest of the
+#: slideshow section is under Pacing, the rest of the viewer under Framing.
+LOCAL_MORE_SECTIONS = ("slideshow", "viewer")
+#: And this, under "More in Display" on the Screen card.
+LOCAL_EXTRA = ("display.background",)
+#: Never local, although a folder's file may set them: they keep the Pi from
+#: running out of memory on a large picture, which is the frame's business
+#: and not one folder's.
+LOCAL_NEVER = ("viewer.max_decode_megapixels", "viewer.shrink_oversized")
+
+
+def local_keys() -> frozenset[str]:
+    """The settings the page offers a local value for, and saves into a folder."""
+    from .folder_config import FOLDER_KEYS, ORDER_KEYS
+
+    folder_ok = FOLDER_KEYS | set(ORDER_KEYS)
+    wanted = {key for job in JOBS if job["name"] in LOCAL_JOBS for key in job["fields"]}
+    wanted.update(k for k in folder_ok if k.split(".", 1)[0] in LOCAL_MORE_SECTIONS)
+    wanted.update(LOCAL_EXTRA)
+    return frozenset(k for k in wanted if k in folder_ok and k not in LOCAL_NEVER)
+
+
 def schema(config, extra_options: dict[str, Any] | None = None,
-           folder_files: dict[str, str] | None = None) -> dict[str, Any]:
+           folder_files: dict[str, str] | None = None,
+           local: dict[str, Any] | None = None) -> dict[str, Any]:
     """Every setting, with enough about each to draw a control for it.
 
     ``folder_files`` names the settings decided by a config.yaml in the picture
-    folders, and the file each comes from.
+    folders for the picture on screen, and the file each comes from.
+    ``local`` is the selected folder's own file, as ``PicFrame.local_settings``
+    gives it: the page's local column.
     """
     import typing
 
@@ -1243,6 +1272,7 @@ def schema(config, extra_options: dict[str, Any] | None = None,
 
     sections = []
     second = screens.screen_number() == 2
+    local_ok = local_keys()
     for section in fields(type(config)):
         obj = getattr(config, section.name)
         if not is_dataclass(obj):
@@ -1303,6 +1333,7 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 # Drawn inside another setting's control rather than as a row
                 # of its own: [that setting, the entry it belongs to].
                 "nested_in": NESTED_IN.get(dotted),
+                "local_ok": dotted in local_ok,
                 "live": live,
                 "advanced": dotted in ADVANCED,
                 "only_with": ONLY_WITH.get(dotted),
@@ -1324,4 +1355,5 @@ def schema(config, extra_options: dict[str, Any] | None = None,
 
         options["locales"] = locales.options(config.viewer.locale,
                                              config.viewer.date_format)
-    return {"sections": sections, "options": options, "jobs": jobs(config)}
+    return {"sections": sections, "options": options, "jobs": jobs(config),
+            "local": local}

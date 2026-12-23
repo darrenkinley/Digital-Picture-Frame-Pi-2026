@@ -16,6 +16,7 @@ its own commit:
   3. Order_1ofN          (+darren3)
   4. HTML-lite           (+darren4)   <- this prompt
   5. directory-aliases   (+darren5)
+  6. per-directory-configs-saving (+darren7)
 This feature doesn't need the others. Where it shows something they add (the
 "Set by <file>" hint from Per-directory-configs, and the only_with/instead_of
 hints from Order_1ofN), make it work when they're there and harmless when

@@ -14,6 +14,7 @@ My fork of Wolfgang's project has the following changes, to my liking;
   - HTML lite interface
   - README_my-changes.md
   - README-PROMPT.txt and the PROMPT-*.txt files that rebuild the fork on a new release (+darren6)
+  - saving a folder's (or folder alias's) own settings from the Settings page, next to the global ones (+darren7)
 
 I am not a programmer so Claude Opus 5.5 is doing the work under my guidance and helping me to apply Wolfgang's updates.
 

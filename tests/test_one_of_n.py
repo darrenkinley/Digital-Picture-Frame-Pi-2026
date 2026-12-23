@@ -236,7 +236,7 @@ def test_a_folder_can_ask_for_it(frame, root):
     frame.set_filters({"subfolder": "zq1"})
     assert frame.playlist.order == "1_of_N" and frame.playlist.one_of_n == 5
     assert frame.setting_sources()["slideshow.1_of_N"] == "zq1/config.yaml"
-    frame._apply_setting("slideshow.1_of_N", 4)         # on the card
+    frame.set_folder_setting("slideshow.1_of_N", 4)     # the card's local column
     assert [i // 4 for i in _take(frame.playlist, 3)] == [0, 1, 2]
     _take(frame.playlist, 1)
     assert _settings(frame) == ("name", 1, False, "")

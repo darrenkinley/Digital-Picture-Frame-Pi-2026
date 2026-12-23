@@ -990,6 +990,36 @@ body:has(.sheet-backdrop[data-open]) { overflow: hidden; }
 .row .keydetails { display: none; }
 .row .r .editor { display: grid; gap: 10px; }
 .row.is-wide .r { flex: 1 1 100%; max-width: none; }
+
+/* ---- global and local values ----
+   A setting a folder's own config.yaml may hold has two controls: the main
+   configuration's on the left, the selected folder's (or folder alias's) on
+   the right -- or, for a list, the folder's under the main one.  Narrow
+   screens stack the two. */
+.row .r.has-local { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px;
+                    max-width: 600px; flex-basis: 420px; align-items: start; }
+.row .colhead { display: block; font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+                color: var(--muted); font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+.row .lcol .colhead { color: var(--accent-text); }
+.row.is-wide .lcol { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.row.lchanged { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.row .lcol.is-set input:not([type=checkbox]), .row .lcol.is-set select { border-color: var(--accent-text); }
+.row .lcol input::placeholder { color: var(--muted); font-style: italic; }
+.row .lcol select.inherited { color: var(--muted); font-style: italic; }
+.row .tri { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13.5px; }
+.row .tri.inherited { color: var(--muted); font-style: italic; }
+.row .tri.inherited input { opacity: .55; }
+.row .lcol .inherit-note { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); font-style: italic; }
+.row .deeper { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.row .deeper summary { cursor: pointer; color: var(--accent-text); }
+.row .deeper ul { margin: 4px 0 0; padding-left: 18px; }
+.cols-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 14px; font-size: 13px;
+               color: var(--muted); }
+.cols-legend b { color: var(--text); }
+.cols-legend .local b { color: var(--accent-text); }
+@media (max-width: 760px) {
+  .row .r.has-local { grid-template-columns: 1fr; }
+}
 .row .ed-row { padding: 12px 14px; border: 1px solid var(--rule); background: var(--bg);
                border-radius: calc(var(--radius) * .67); }
 
@@ -1048,8 +1078,11 @@ body:has(.sheet-backdrop[data-open]) { overflow: hidden; }
 .save-bar .save { background: var(--accent); color: var(--accent-ink); border: 0; font-weight: 700;
                   box-shadow: var(--shadow); }
 .save-bar .undo { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
-.save-bar.is-clean .save { background: transparent; color: var(--muted); border: 1px solid var(--line);
-                           box-shadow: none; font-weight: 600; }
+.save-bar.is-clean #save, .save-bar #save-local.clean {
+  background: transparent; color: var(--muted); border: 1px solid var(--line);
+  box-shadow: none; font-weight: 600; }
+.save-bar #save-local:disabled { opacity: .5; cursor: default; }
+.save-bar .local-name { overflow-wrap: anywhere; }
 .save-bar .msg { font-size: 13px; color: var(--muted); margin-left: 6px; }
 .save-bar .sq { display: inline-block; width: 9px; height: 9px; background: var(--accent);
                 border-radius: 50%; margin-right: 8px; }
