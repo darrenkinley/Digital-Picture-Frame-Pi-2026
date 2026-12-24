@@ -138,6 +138,11 @@ pip copies the code into the virtual environment. The frame runs that copy, not 
 
 - **The running frame:** if the service is running, the installer restarts it and the frame switches to the `my-changes` code straight away.
 - **The version number:** stays the same unless you change it in `pyproject.toml`, so `picframe3 --version` won't show whether you're running your branch or Wolfgang's code.
+- **The lite page:** the frame serves it from `~/.config/picframe3/lite`, which the installer leaves alone so your own edits there are kept. When a branch changes the page in `src/picframe3/lite/`, copy it over yourself, after keeping the old one:
+  ```bash
+  cp -a ~/.config/picframe3/lite ~/.config/picframe3/lite.$(date +%F)
+  cp src/picframe3/lite/* ~/.config/picframe3/lite/
+  ```
 - **Going back:** check out `main` and run the installer again. Running `~/bin/install.sh` also goes back to Wolfgang's code, because it downloads his GitHub version.
 
 # How to check which picframe3 is running

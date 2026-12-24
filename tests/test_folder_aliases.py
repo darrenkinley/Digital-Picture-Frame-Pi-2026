@@ -205,3 +205,56 @@ def test_both_pages_are_told_and_picking_one_selects_the_folder(tmp_path, photo_
     assert frame.config.library.subfolder == "2024"
     assert frame.playlist.size == offered[0]["count"]
     frame.library.close()
+
+
+def test_the_state_says_at_once_whether_aliases_are_in_use_and_which(tmp_path, photo_dir):
+    """A page shows the right menu, and the alias chosen, as soon as it connects,
+    without waiting for the folder lists."""
+    from picframe3.app import PicFrame
+    from picframe3.library.db import Library
+    from picframe3.library.playlist import Playlist
+    from picframe3.library.scanner import Scanner
+
+    cfg = Config()
+    cfg.library.picture_folders = [str(photo_dir)]
+    cfg.library.database = str(tmp_path / "library.db3")
+    frame = PicFrame(cfg)
+    frame.library = Library(cfg.library.database)
+    Scanner(frame.library, [str(photo_dir)]).scan()
+    frame.playlist = Playlist(frame.library, persist=False)
+    filters = lambda: frame.state().as_dict()["filters"]          # noqa: E731
+    assert (filters()["aliases_only"], filters()["alias"]) == (False, "")
+
+    frame._apply_setting("library.folder_aliases", {"Last year": str(photo_dir / "2024")})
+    frame._apply_setting("library.use_only_folder_aliases", True)
+    frame.set_filters({"folder": "2024"})
+    assert (filters()["aliases_only"], filters()["alias"]) == (True, "Last year")
+    frame._apply_setting("library.folder_aliases", {"2024 again": "2024"})
+    assert filters()["alias"] == "2024 again"                     # follows a renamed alias
+    frame.set_filters({"folder": ""})
+    assert filters()["alias"] == ""
+    frame.library.close()
+
+
+def test_folder_counts_match_whole_folder_names_however_deep(frame):
+    """The folder menu's counts, worked out per folder: the same answer as
+    trying every name with folder_matches, which took the Pi 11 seconds."""
+    pytest.importorskip("fastapi")
+    from picframe3.control.http import HttpServer
+    from picframe3.library.db import folder_matches
+
+    folders = [("/p/2024/20241102 - Maui/day 1", 3), ("/p/2024/Maui", 2), ("/p/2023", 5),
+               ("/p/Other/2024/x", 7), ("/p/2024x", 11), ("/p/A/a", 13)]
+    names = ["2024", "2024/20241102 - Maui", "Maui", "day 1", "2024x", "/2023/", "maui",
+             "A/a", "a", "p/2024", "Nowhere", "", "2024/Maui/"]
+
+    class Library:
+        def folders(self):
+            return folders
+
+    frame.library = Library()
+    frame.folder_choices = lambda: names
+    counts = dict(HttpServer(frame, frame.config.http)._folder_counts())
+    slow = {name: sum(n for path, n in folders if folder_matches(name, path)) for name in names}
+    assert counts == {name: n for name, n in slow.items() if n}
+    assert counts["2024"] == 3 + 2 + 7 and counts["Maui"] == 2 and counts["a"] == 13

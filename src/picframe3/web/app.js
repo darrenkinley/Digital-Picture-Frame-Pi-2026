@@ -508,6 +508,25 @@ function drawLibraryCount() {
    is chosen.  With "Use only Folder Aliases" on, both offer the aliases in
    place of the folders. */
 let aliasesOnly = false;
+/* Opening the Library wants the lists in three places at once: they share one
+   request, which the frame needs a moment to answer on a large library. */
+let filtersAsked = null;
+function filtersOnce() {
+  if (!filtersAsked) {
+    filtersAsked = api("/api/filters");
+    filtersAsked.finally(() => setTimeout(() => (filtersAsked = null), 2000)).catch(() => {});
+  }
+  return filtersAsked;
+}
+/* The words that say whether the menus offer folders or folder aliases.  The
+   state document says which as soon as the page connects, before the lists
+   themselves arrive. */
+function setFolderMode(only) {
+  aliasesOnly = !!only;
+  $("label[for=f-folder]").textContent = aliasesOnly ? "Folder Alias" : "Folder";
+  $("#f-folder").options[0].textContent = aliasesOnly ? "All aliases" : "All folders";
+  $("#folder").options[0].textContent = aliasesOnly ? "All folder aliases" : "All folders";
+}
 function fillFolderMenu(target, rows) {
   const chosen = target.value;
   while (target.options.length > 1) target.remove(1);
@@ -519,9 +538,7 @@ function fillFolderMenu(target, rows) {
   target.value = chosen;
 }
 function fillFilterFolders(body) {
-  aliasesOnly = !!body.aliases_only;
-  $("label[for=f-folder]").textContent = aliasesOnly ? "Folder Alias" : "Folder";
-  $("#f-folder").options[0].textContent = aliasesOnly ? "All aliases" : "All folders";
+  setFolderMode(body.aliases_only);
   fillFolderMenu($("#f-folder"), aliasesOnly
     ? body.aliases.map((a) => ({ value: a.folder, label: a.name, count: a.count }))
     : body.folders.map((f) => ({ value: f.name, label: f.name, count: f.count })));
@@ -534,22 +551,32 @@ function fillFilterFolders(body) {
 function showFilterFolder(f) {
   const target = $("#f-folder");
   if (!f || document.activeElement === target) return;
+  if ("aliases_only" in f && !!f.aliases_only !== aliasesOnly) setFolderMode(f.aliases_only);
   if (!aliasesOnly) {
-    target.value = (f.folder_choice === "(other)" ? "" : f.subfolder) ?? "";
+    target.querySelector("[data-no-alias]")?.remove();
+    const now = (f.folder_choice === "(other)" ? "" : f.subfolder) ?? "";
+    target.value = now;
+    if (target.selectedIndex >= 0 || !now) return;
+    // Not in the list yet (it is still on its way): named until it arrives.
+    const option = new Option(now, now, true, true);
+    option.dataset.noAlias = "1";
+    target.appendChild(option);
     return;
   }
   const now = f.subfolder || "";
   target.querySelector("[data-no-alias]")?.remove();
   target.value = now;
   if (target.selectedIndex >= 0) return;
-  const option = new Option(`${now} (no alias)`, now, true, true);
+  // Before the list has arrived, the alias the frame is showing is named
+  // from the state document; the list then takes its place.
+  const option = new Option(f.alias || `${now} (no alias)`, now, true, true);
   option.dataset.noAlias = "1";
   target.appendChild(option);
 }
 
 async function fillGridFolders(filters) {
   const target = $("#folder");
-  const body = filters || await api("/api/filters");
+  const body = filters || await filtersOnce();
   target.options[0].textContent = body.aliases_only ? "All folder aliases" : "All folders";
   fillFolderMenu(target, body.aliases_only
     ? body.aliases.map((a) => ({ value: a.path, label: a.name, count: a.count }))
@@ -564,7 +591,7 @@ async function fillGridFolders(filters) {
 }
 async function refreshFolderLists() {
   try {
-    const body = await api("/api/filters");
+    const body = await filtersOnce();
     await fillGridFolders(body);
     fillFilterFolders(body);
   } catch (err) { /* the lists stay as they were */ }
@@ -574,7 +601,7 @@ async function refreshFolderLists() {
 async function loadFilterOptions() {
   if (filterKnown) return;
   filterKnown = true;
-  const body = await api("/api/filters");
+  const body = await filtersOnce();
   const fill = (selector, rows, asOption) => {
     const target = $(selector);
     rows.forEach((row) => {
