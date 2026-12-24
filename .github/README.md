@@ -1,9 +1,10 @@
 # Darren's fork of picframe3
 
 This is my own copy of [picframe3](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026),
-Wolfgang Männel's picture frame software for the Raspberry Pi, with a few
-features added to my liking. The branch to use is **`my-changes`**; `main` is
+Wolfgang Männel's picture frame software for the Raspberry Pi, with a few of my own
+must have features. The branch to use is **`my-changes`**; `main` is
 an untouched copy of Wolfgang's code.
+
 
 ## What my fork adds
 
