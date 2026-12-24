@@ -107,10 +107,28 @@ if it had been typed into "Show only this subfolder".
      does for its other library queries.
    - The same answer has "aliases_only", the value of
      library.use_only_folder_aliases. "folders" always lists every folder.
+   - The frame's published state (the "filters" part that every page gets as
+     soon as it connects) also carries "aliases_only" and "alias": the name of
+     the alias whose folder is the one selected, or "". The pages use them to
+     draw the right menu and name on their first draw, without waiting for
+     the filters endpoint, which has to count the whole library. The state is
+     rebuilt several times a second, so work out the alias list again only
+     when the aliases or the picture roots change.
+   - Speed: in 3.39.0 upstream counted the filters endpoint's folder menu by
+     trying every folder name on every library folder with folder_matches.
+     With ~850 names and ~800 folders that took a Raspberry Pi 4 11.5 of the
+     endpoint's 13.4 seconds, and the Library page then showed "Folder" and
+     no alias for up to a minute. If upstream's counting still works that way,
+     count per library folder instead: a name matches a folder when it is a
+     run of whole folder names in it, so take every run of the folder's
+     names (lower-cased the same way, ascii_lower), look each up in a dict of
+     the wanted names, and add the folder's count to each name found, once
+     per folder. Same answer (test it against folder_matches); 0.035 s on
+     the same Pi. If upstream has fixed it some other way, leave it.
    - The settings schema gets the same alias list as an extra option, plus the
      folder names (relative) for the editor's suggestions.
    - docs/API.md: a few sentences documenting the aliases and aliases_only in
-     the filters answer.
+     the filters answer, and aliases_only and alias in the state.
 
 3. The full settings page
    - A "Folder alias" menu directly above "Show only this subfolder", wherever
@@ -149,6 +167,13 @@ if it had been typed into "Show only this subfolder".
      back to its first entry and the grid is loaded again.
    - Both menus are read again when the Library page is opened, so a change of
      the setting shows without reloading the page.
+   - Opening the Library asks for the filters endpoint in several places at
+     once (the filter panel, the folder lists, the grid's folder menu): make
+     them share one request (kept for a couple of seconds), not one each.
+   - Before that answer arrives, the label and first entries follow the
+     state's "aliases_only", and the FILTER menu names the selected alias
+     (the state's "alias") or folder in an extra selected entry, which the
+     full list then replaces.
    - The setting changes nothing else: "Show only this subfolder", the folder
      suggestions in the alias editor, the lite page's Folder menu, Home
      Assistant's folder list, and the Syncthing, Mail, Upload and Health
@@ -161,7 +186,10 @@ if it had been typed into "Show only this subfolder".
      first, which goes back to all folders and moves to "Folder". Picking an
      alias sends its folder to the filters endpoint. "Folder" always lists
      every folder, but is disabled (and dimmed) while an alias is selected:
-     "(no alias, select a folder)" has to be picked first. Update both the packaged copy
+     "(no alias, select a folder)" has to be picked first. Until the
+     filters answer arrives, if the state's "alias" names one, show the box
+     with just that name selected and "Folder" disabled, so the page is right
+     from its first draw. Update both the packaged copy
      (src/picframe3/lite/) and, if it exists, the live copy in
      ~/.config/picframe3/lite/ ONLY IF the live one is still identical to the
      packaged one before your change. Otherwise tell the owner what to add to
@@ -210,6 +238,11 @@ Add tests/test_folder_aliases.py with upstream's current fixtures. Cover:
 - "Use only Folder Aliases" comes right before it, is off by default and needs
   no restart; the filters API reports it and still lists every folder
 - the menu says how many pictures each would show (and 0 for a missing folder)
+- the state says at once whether aliases are in use and which one is
+  selected, and follows a renamed alias and a cleared folder
+- the folder menu's counts, if you changed how upstream works them out, are
+  the same as folder_matches gives, for names at any depth, in any case and
+  with stray slashes
 - both pages are told (filters API and schema), and picking one selects the
   folder
 - the caption names the alias holding the picture: the innermost of nested

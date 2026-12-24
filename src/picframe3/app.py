@@ -1577,7 +1577,23 @@ class PicFrame:
             else ANY_OTHER
         )
         payload["matching"] = self.playlist.size
+        # So a page shows the folder alias menu, and the alias chosen, the
+        # moment it connects, without waiting for the whole folder list.
+        payload["aliases_only"] = bool(self.config.library.use_only_folder_aliases)
+        here = subfolder.strip().rstrip("/")
+        payload["alias"] = next((a["name"] for a in self._alias_menu
+                                 if here and here in (a["folder"], a["path"])), "")
         return payload
+
+    @property
+    def _alias_menu(self) -> list[dict[str, str]]:
+        """:meth:`folder_aliases`, worked out again only when they change:
+        the state document is rebuilt several times a second."""
+        key = (tuple(self.config.library.folder_aliases.items()), tuple(self.picture_roots()))
+        if getattr(self, "_alias_menu_key", None) != key:
+            self._alias_menu_key = key
+            self._alias_menu_cache = self.folder_aliases()
+        return self._alias_menu_cache
 
     @property
     def _folder_options(self) -> list[str]:

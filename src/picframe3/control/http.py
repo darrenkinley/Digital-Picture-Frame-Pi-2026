@@ -33,7 +33,7 @@ from .. import upload as upload_module
 from ..config import HttpConfig
 from ..events import Action, Command
 from ..install import install_hint
-from ..library.db import folder_matches, like_escape
+from ..library.db import ascii_lower, like_escape
 
 _log = logging.getLogger(__name__)
 
@@ -1534,12 +1534,24 @@ class HttpServer:
         number is what the frame then shows: a folder's count includes the
         folders below it (3.22.0), and not a folder elsewhere whose name merely
         contains it (3.29.1).
+
+        The same test as ``folder_matches``: a name matches a folder when it is
+        a run of whole folder names in it.  Each folder's runs are looked up
+        instead of trying every name on every folder, which with 800 folders
+        took the Pi 11 seconds.
         """
+        wanted: dict[str, list[str]] = {}
+        for name in set(self.app.folder_choices()):
+            key = ascii_lower(str(name or "").strip().strip("/"))
+            if key:
+                wanted.setdefault(key, []).append(name)
         counts: dict[str, int] = {}
-        wanted = set(self.app.folder_choices())
         for path, count in self.app.library.folders():
-            for name in wanted:
-                if folder_matches(name, path):
+            parts = ascii_lower(path).split("/")
+            found = {key for i in range(len(parts)) for j in range(i + 1, len(parts) + 1)
+                     if (key := "/".join(parts[i:j])) in wanted}
+            for key in found:
+                for name in wanted[key]:
                     counts[name] = counts.get(name, 0) + count
         return sorted(counts.items())
 

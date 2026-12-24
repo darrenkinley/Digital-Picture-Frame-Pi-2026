@@ -83,23 +83,33 @@ without reinstalling or restarting anything.
      page can link to it ("All settings") without being sent back.
 
 3. What the page has, top to bottom
-   - Header: "Picture Frame" (or the frame's hostname, if upstream's full page
-     shows it; it does since 3.35.2) and a status: Connecting… / Playing /
-     Paused / Screen is off.
+   - Header: the same as upstream's full page: its round status dot (green
+     while the frame runs, red when it doesn't), the frame's hostname
+     ("Picture Frame" if there is none), and in small grey type the screen as
+     the full page writes it ("1920×1080 · 60Hz · drm", with "Screen 1 · "
+     first on a two-screen Pi). On the right a status: Connecting… / Playing
+     / Screen is off, and "Not connected, trying again…". Nothing there while
+     paused: the Pause button says so.
    - The picture on the frame, as upstream's thumbnail of the current picture
      (cache-busted by its mtime), with "No picture yet" when there is none.
-     Below it the title and a line of details.
-   - Buttons: Previous, Pause/Resume (the main button), Next. They send
-     upstream's command actions.
+     Its box has round corners like the full page's. Below it "ON THE WALL"
+     in small grey capitals (the full page's kicker), then the title and a
+     line of details.
+   - Buttons: Previous, Pause, Next. They send upstream's command actions.
+     Pause is a plain button like the others; while the frame is paused it
+     reads "Paused" and is filled with the full page's accent colour (the
+     blue-violet, #4f46e5 light / #8f8aff dark), and a tap carries on.
    - Folder: a select with "All folders" plus each folder with its picture
      count, from upstream's filters API. Choosing one sets the folder filter.
      If the folder selected now isn't in the list, it is still shown.
    - Brightness: a slider (5 to 100%) with its value. It sends on release, and
      doesn't jump around under the finger while state updates arrive.
    - Four buttons in two columns:
-       Show caption / Hide caption   |  Screen off / Screen on
+       Captions: ON / Captions: OFF  |  Screen: ON / Screen: OFF
        Restart                       |  Shutdown
-     Caption toggles the info overlay, following the state. Restart asks for
+     The caption and screen buttons say how things are, and a tap changes
+     it. Captions toggles the info overlay, following the state. "Screen:
+     OFF" is filled with the accent colour, like "Paused". Restart asks for
      confirmation (mentioning saving when there are unsaved changes), saves
      and restarts (restart?save=true or its current equivalent), then waits
      for the health endpoint for up to two minutes and reloads. Shutdown asks
@@ -124,10 +134,23 @@ without reinstalling or restarting anything.
      drops. After a shutdown, when the frame is reachable again, it reloads.
    - It looks like the frame's own page: light and dark following the system,
      large touch targets, works on a narrow phone with no horizontal
-     scrolling. Reuse upstream's favicon and apple-touch-icon.
+     scrolling. Buttons, menus, number boxes, the settings card and its sheet
+     have round corners like the full page's (about 12px). Reuse upstream's
+     favicon and apple-touch-icon.
    - Comment the files plainly so the owner can edit them: a button needs only
      data-action="<action>" in index.html, and the action names are listed in
      docs/API.md.
+
+4. The same buttons on the full page
+   On upstream's full page (Now playing), make the same three buttons say how
+   things are, in the same words, so both pages agree:
+   - Pause: a plain button (not the filled main one); "Paused", filled with
+     the accent colour (upstream's btn-primary), while paused.
+   - The caption button: "Captions: ON" / "Captions: OFF", plain.
+   - The screen button: "Screen: ON" plain, "Screen: OFF" filled with the
+     accent colour.
+   Each one's tooltip says what a click will do ("Paused: click to carry
+   on", "Click to switch the screen on", ...).
 
 
 TESTS

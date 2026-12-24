@@ -8,6 +8,7 @@ let state = null;
 let shown = "";             // which picture the preview holds
 let folders = [];
 let aliases = [];           // short names for folders, defined on the full page
+let listsLoaded = false;     // the folder and alias lists have arrived
 let adjusting = false;      // a finger is on the brightness slider
 let stream = null;
 let retry = null;
@@ -116,6 +117,16 @@ function drawFolders() {
   }
   select.replaceChildren(...options);
   select.value = current;
+
+  // Until the lists arrive, the alias the frame is showing is named from the
+  // frame's own state, so the page is right from the first moment.
+  const chosen = (state && state.filters && state.filters.alias) || "";
+  if (!listsLoaded && chosen) {
+    $("alias").replaceChildren(new Option(chosen, "", true, true));
+    $("alias-box").hidden = false;
+    select.disabled = true;
+    return;
+  }
 
   // The alias menu shows whichever alias stands for the folder now selected.
   const now = current.replace(/\/+$/, "");
@@ -411,6 +422,7 @@ async function loadFolders() {
     const answer = await reply.json();
     folders = answer.folders;
     aliases = answer.aliases || [];
+    listsLoaded = true;
     drawFolders();
   } catch (err) { /* the status line already says the frame is out of reach */ }
 }
