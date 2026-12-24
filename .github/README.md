@@ -10,7 +10,7 @@ an untouched copy of Wolfgang's code.
 
 | Version | Feature |
 |---|---|
-| +darren1 | README_my-changes.md |
+| +darren1 | Adds this file (.github/README.md) and instructions for running [picframe3](https://github.com/sapnho/Digital-Picture-Frame-Pi-2026) with my changes (README_my-changes.md) |
 | +darren2 | A `config.yaml` in a picture folder changes the settings for the pictures in it |
 | +darren3 | "1 of N" order: one picture at random from every N, then repeat, go back to normal, or stop |
 | +darren4 | A simple page for phones at `/lite/` |
