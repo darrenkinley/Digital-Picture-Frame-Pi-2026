@@ -204,6 +204,12 @@ class ViewerConfig:
 
     overlay_image: str = "/dev/shm/picframe-overlay.png"
 
+    #: A QR code in the corner while the slideshow is paused; a phone on the
+    #: same network that scans it gets a page to save the picture from
+    #: (picframe3.phone, issue #36).  Off, because a frame can be started
+    #: paused and would then show the code all day.
+    pause_qr: bool = False
+
     #: Shown when there is nothing to show.  Empty is the picture that ships
     #: with the frame; a path is your own; "none" draws a plain screen with the
     #: folders it looked in.  picframe called this model.no_files_img.
@@ -389,6 +395,10 @@ class InputConfig:
     keyboard: bool = True
     touch: bool = True
     mouse: bool = False
+    #: What a click does.  There is no pointer on the screen, so a button means
+    #: the same wherever the mouse happens to be.  "none" ignores the button.
+    mouse_left: str = "next"
+    mouse_right: str = "previous"
     gpio_buttons: dict = field(default_factory=dict)   # {"next": 17, "pause": 27}
     gpio_pull_up: bool = True
     wake_on_input: bool = True
