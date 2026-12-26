@@ -163,6 +163,7 @@ NOTES = {
     "viewer.clock_offset_pct": "How far in from the corner, as a percentage of the screen: across, then down.",
     "viewer.clock_extra_file": "If this file exists its contents are written under the time, much smaller — a weather line, a countdown, anything that writes to it.",
     "viewer.overlay_image": "If this PNG exists it is drawn over the picture, under the caption. A hook for anything.",
+    "viewer.pause_qr": "While the slideshow is paused, a QR code appears at the bottom right. A phone on the same network that scans it opens a page with the picture on it, to save the original file. The original carries everything the camera wrote into it, including where it was taken. The code also gives away the frame's address, and without a password under Web interface whoever scans it can open these settings too. With a password, the phone asks for it before it shows the picture.",
     "viewer.no_files_img": "Shown when there is nothing to show. Empty is the picture that ships with the frame; a path is your own; `none` draws a plain screen naming the folders it looked in.",
     "library.picture_folders": "`~` is your home directory.",
     "library.usb_stick": "Plug in a USB stick (exFAT or FAT32) and the frame shows only the pictures on it, within a few seconds of the stick being read. Pull it out and the slideshow goes back to the folders above. The stick appears as `/media/usb`; a stick with no pictures on it changes nothing. If you added a line for `/media/usb` to /etc/fstab by hand, take it out: the frame now mounts the stick itself.",
@@ -236,8 +237,14 @@ NOTES = {
     "mcp.use_ai_tags": "Let the tag filter and the library search find the tags an assistant gave your pictures, as well as the tags written in the photo files. AI tags live only in the frame's index, never in the files. Off leaves them unused until it is switched on again.",
     "http.cors_origins": "Named sites that may call this API from a browser, e.g. `https://ha.example.com`. Anything listed here can do everything this page can do — skip pictures, change settings, remove photographs — on behalf of anyone who visits it while on your network. Leave it empty unless you are embedding the API somewhere. `*` is refused: it would grant that to every site on the web.",
     "input.keyboard": "A keyboard plugged into the Pi, read straight from evdev.",
-    "input.touch": "A touchscreen: tap right half for next, left for previous.",
-    "input.mouse": "Off by default; a stray mouse should not skip pictures.",
+    "input.touch": "A touchscreen: swipe left for the next picture, right for the previous one. "
+                   "A tap shows the caption, a tap near the top pauses or resumes, and a "
+                   "swipe down turns the screen off.",
+    "input.mouse": "A mouse plugged into the Pi. There is no pointer on the screen: each button "
+                   "does one thing, wherever the mouse is. Off by default; a stray mouse should "
+                   "not skip pictures.",
+    "input.mouse_left": "What a click with the left button does, while the mouse is switched on.",
+    "input.mouse_right": "What a click with the right button does, while the mouse is switched on.",
     "input.gpio_buttons": "BCM pin numbers, e.g. `{\"next\": 17, \"pause\": 27}`.",
     "input.gpio_pull_up": "Buttons wired to ground, which is the usual way.",
     "input.wake_on_input": "Any button press turns the screen back on.",
@@ -295,6 +302,8 @@ LABELS = {
     "power.dim_schedule": "Dimming",
     "input.gpio_buttons": "Push buttons",
     "input.keymap": "Keyboard keys",
+    "input.mouse_left": "Left mouse button",
+    "input.mouse_right": "Right mouse button",
     "fps_limit": "Frame rate limit",
     "kenburns": "Ken Burns pan and zoom",
     "kenburns_style": "Ken Burns movement",
@@ -313,6 +322,7 @@ LABELS = {
     "text_seconds": "Caption stays up for (s)",
     "peek_seconds": "When asked for, stays up for (s)",
     "viewer.locale": "Language for dates",
+    "viewer.pause_qr": "QR code to save the picture while paused",
     "max_decode_megapixels": "Largest picture to open (MP)",
     "shrink_oversized": "Shrink a too-large picture instead of skipping it",
     "display.mode": "Screen mode",
@@ -632,6 +642,11 @@ LIMITS: dict[str, tuple[float | None, float | None]] = {
     "network.reboot_if_seen_minutes": (0.0, None),
 }
 
+#: What a mouse button may do.  Removing a picture and quitting are left out:
+#: a click is too easy to make by accident.
+MOUSE_ACTIONS = ["next", "previous", "pause", "display_toggle", "info_toggle",
+                 "clock_toggle", "none"]
+
 #: Explicit control choices, where the type alone cannot say.
 CHOICES: dict[str, list[str]] = {
     "display.backend": ["auto", "kms", "headless"],
@@ -645,6 +660,8 @@ CHOICES: dict[str, list[str]] = {
     "mail.after_fetch": ["keep", "delete"],
     "viewer.mat_light": ["lamp", "top_left", "even"],
     "slideshow.kenburns_style": ["zoom", "pan"],
+    "input.mouse_left": MOUSE_ACTIONS,
+    "input.mouse_right": MOUSE_ACTIONS,
 }
 
 #: Controls that need a list of options built at runtime.
@@ -667,6 +684,8 @@ DYNAMIC: dict[str, str] = {
     "mail.security": "mail-security",
     "mail.after_fetch": "mail-after",
     "viewer.locale": "locales",
+    "input.mouse_left": "mouse-actions",
+    "input.mouse_right": "mouse-actions",
 }
 
 #: Settings that only mean something while another one has a certain value;
@@ -803,6 +822,15 @@ def _options() -> dict[str, list[dict[str, str]]]:
         "mail-after": pairs([
             ("keep", "Keep the mail in the mailbox"),
             ("delete", "Delete the mail once its pictures are on the frame"),
+        ]),
+        "mouse-actions": pairs([
+            ("next", "Next picture"),
+            ("previous", "Previous picture"),
+            ("pause", "Pause or resume"),
+            ("display_toggle", "Screen on or off"),
+            ("info_toggle", "Show or hide the caption"),
+            ("clock_toggle", "Show or hide the clock"),
+            ("none", "Nothing"),
         ]),
         "sync-directions": pairs([
             ("sendreceive", "Send & receive \u2014 two-way"),
@@ -1151,7 +1179,7 @@ JOBS = [
      "section": "viewer", "state": _state_captions,
      "fields": ["viewer.show_text", "viewer.text_size", "viewer.text_seconds",
                 "viewer.peek_seconds", "viewer.text_justify",
-                "viewer.date_format", "viewer.locale"]},
+                "viewer.date_format", "viewer.locale", "viewer.pause_qr"]},
     {"name": "library", "kicker": "Library", "title": "Where the photographs come from",
      "section": "library", "state": _state_library,
      "fields": ["library.picture_folders", "library.usb_stick", "library.subfolder",
@@ -1198,6 +1226,7 @@ JOBS = [
     {"name": "buttons", "kicker": "Buttons", "title": "Touch, keys and GPIO",
      "section": "input", "state": _state_buttons,
      "fields": ["input.touch", "input.keyboard", "input.mouse",
+                "input.mouse_left", "input.mouse_right",
                 "input.gpio_buttons", "input.wake_on_input"]},
 ]
 
@@ -1290,7 +1319,7 @@ def schema(config, extra_options: dict[str, Any] | None = None,
             if dotted in CHOICES:
                 kind = "select"
             widget = DYNAMIC.get(dotted)
-            if widget in ("transition", "separator", "geo-detail", "rotate",
+            if widget in ("transition", "separator", "geo-detail", "rotate", "mouse-actions",
                           "sync-directions", "mail-security", "mail-after", "locales"):
                 kind = "select"
             elif widget in ("transitions", "fits", "caption-fields"):
