@@ -1,0 +1,162 @@
+PROMPT: README_my-changes.md and the prompt files (fork feature +darren1)
+=================================================================
+
+You are working in a git clone of picframe3, Wolfgang Männel's digital picture
+frame (https://github.com/sapnho/Digital-Picture-Frame-Pi-2026), checked out at
+one of his releases. This is the first of Darren's fork features. It adds no
+code, only Darren's notes about his fork and the prompts that rebuild it.
+
+Order of the fork's features. Apply them one per run, in this order, each as
+its own commit:
+  1. README_my-changes   (+darren1)   <- this prompt
+  2. per-directory-configs (+darren2)
+  3. Order_1ofN          (+darren3)
+  4. HTML-lite           (+darren4)
+  5. directory-aliases   (+darren5)
+  6. per-directory-configs-saving (+darren7)
+
+
+BACKGROUND
+----------
+Darren used to keep his features on a long-lived branch (my-changes) and merge
+each new upstream release into it. Wolfgang declined to take the features
+upstream, and the merges kept getting harder (for example, his 3.33.0 rewrite
+of the settings page). So the fork is now rebuilt on each new upstream release
+instead: start from a clean copy of his release, then apply one prompt file per
+feature, in order. This README explains that, and the six PROMPT-*.txt files
+travel with it.
+
+Darren is not a programmer. Write for him: plain words, short steps,
+commands he can paste.
+
+
+WHERE TO GET THE CURRENT TEXT
+-----------------------------
+The first/bootstrap rebuild of Darren's fork using this revised procedure is
+identified by having only a main branch, Wolfgang's upstream, and a single
+my-changes branch.
+
+The first/bootstrap rebuild should use
+
+  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
+  git fetch darren
+  git show darren/my-changes:README_my-changes.md
+
+and subsequent rebuilds should use
+
+  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
+  git fetch darren
+  git show darren/my-changes:README_my-changes.md
+
+Also take the six prompt files, and PROMPT-README.txt, which explains them:
+PROMPT-document-my-changes.txt, PROMPT-per-directory-configs.txt,
+PROMPT-Order_1ofN.txt, PROMPT-HTML-lite.txt, PROMPT-directory-aliases.txt and
+PROMPT-per-directory-configs-saving.txt. If they are already in the working
+folder, use those: they are Darren's newest copies, so never overwrite them.
+Otherwise take them from the previous build branch (the newest darren-* branch,
+or my-changes if there isn't one yet). Never take them from the -COMPLETE
+folder, which has older copies.
+
+
+WHAT TO DO
+----------
+1. Put the six PROMPT-*.txt files and PROMPT-README.txt in the repository
+   root, unchanged.
+
+2. Write README_my-changes.md in the repository root, starting from the
+   current text. It must have these parts, in this order:
+
+   a. "My picture frame journey": keep Darren's own introduction word for word
+      (Dynaframe Pro, Picframe, discovering Wolfgang's rewrite, "I am not a
+      programmer so Claude ... is doing the work under my guidance"). If a
+      sentence names a Claude model, keep the model name as written.
+
+   b. "My changes": a table of the fork's features, one row each, with the
+      columns in this order: Version (+darren1 to +darren5, then +darren7),
+      Prompt file (the prompt that adds it, as a link), and What it adds (a
+      one-line plain description):
+        +darren1  PROMPT-document-my-changes.txt
+                  this README and the prompt files
+        +darren2  PROMPT-per-directory-configs.txt
+                  a config.yaml in a picture folder changes the settings for
+                  the pictures in it
+        +darren3  PROMPT-Order_1ofN.txt
+                  "1 of N" order: one picture at random from every N, repeat,
+                  go back to normal or stop when done
+        +darren4  PROMPT-HTML-lite.txt
+                  a simple page for phones at /lite/
+        +darren5  PROMPT-directory-aliases.txt
+                  short names (aliases) for long folder names
+        +darren7  PROMPT-per-directory-configs-saving.txt
+                  save a folder's (or folder alias's) own settings from the
+                  Settings page
+      Then say what the version number means: <Wolfgang's version>+darrenN,
+      where N is the last fork feature included. N only goes up when Darren
+      adds a feature, never for a new upstream release.
+
+   c. "Rebuilding the fork on a new release of Wolfgang's code": the routine.
+        git fetch upstream --tags
+        git checkout -b darren-<version> v<version>      # e.g. darren-3.40.0
+            (or upstream/main if he hasn't tagged it)
+        # copy the PROMPT-*.txt files in from the previous build branch:
+        git checkout <previous build branch> -- PROMPT-README.txt 'PROMPT-*.txt'
+      Then give Claude Code each prompt file in turn ("apply
+      PROMPT-per-directory-configs.txt"), one per run, in the order in the
+      table. After each one, read Claude's report, do the testing it lists,
+      and tell Claude to commit only when testing is complete. Then go on to
+      the next prompt. After the last one:
+        git push -u origin darren-<version>
+        bash packaging/install.sh
+      Mention that `main` should stay an untouched copy of Wolfgang's main,
+      updated with `git merge --ff-only upstream/main` and pushed to origin.
+      Note that if a prompt no longer fits because Wolfgang changed something
+      big, Claude should say so and ask rather than guess, and the prompt file
+      should then be updated and committed for next time.
+      Link to PROMPT-README.txt here ([PROMPT-README.txt](PROMPT-README.txt))
+      and say that it explains what the prompt files do, the order to apply
+      them in, and the commands for each step of a rebuild.
+
+   d. "Remotes": the table of origin (darrenkinley/...) and upstream
+      (sapnho/...). Keep the note that Wolfgang's repo is never affected, and
+      that `git push` to GitHub needs a token with the workflow scope when a
+      release changes .github/workflows (gh auth refresh -h github.com -s workflow).
+
+   e. "Installing picframe3 from a build branch": keep the current section's
+      content (where it installs, the service picframe3@<user>, that the
+      installer replaces the running install and restarts the service, going
+      back by checking out main and re-running the installer). Replace
+      "my-changes" with "your build branch". If the lite page is in this
+      build, mention that the installer puts it in ~/.config/picframe3/lite
+      the first time, and that edits there are kept.
+
+   f. "How to check which picframe3 is running": keep the current commands,
+      and say a "+darren" suffix in `picframe3 --version` means it's built
+      from a fork branch. Keep the note that the version is set in both
+      pyproject.toml and src/picframe3/__init__.py.
+
+   Use the actual user name and paths from the current text. Don't invent
+   any.
+
+   Also write .github/README.md, the page GitHub shows for the fork in place
+   of Wolfgang's README.md (GitHub prefers .github/README.md; his README.md
+   stays as it is). Keep it short: what the fork is, the table of features
+   from b, what the version suffix means, and links to ../README_my-changes.md,
+   ../PROMPT-README.txt and ../README.md. Start from the current copy:
+     git show darren/my-changes:.github/README.md
+
+3. Version: set <upstream version>+darren1 in both pyproject.toml and
+   src/picframe3/__init__.py (for example 3.40.0+darren1).
+
+4. Check: README_my-changes.md renders as clean GitHub Markdown, every command
+   in it is correct for this repository, and `pytest -q` still runs (nothing
+   in the code changed, so nothing should newly fail).
+
+5. Don't commit. Leave the changes uncommitted and finish with a report: what
+   changed, the test results, and "Testing needed", a short numbered list of
+   what Darren should try and what he should see.
+
+6. If testing finds a problem, fix it, run the checks again and update the
+   list.
+
+7. Only when Darren says testing is complete, commit as one commit:
+   "README_my-changes and the prompts that rebuild the fork (+darren1)".
