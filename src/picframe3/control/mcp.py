@@ -464,6 +464,12 @@ class McpEndpoint:
             self._submit(Action.SET_CONFIG, {"key": key, "value": value})
             await asyncio.sleep(SETTLE_SECONDS)       # let the setting land first
             now = app.config.as_dict()[section][name]
+            source = app.setting_sources().get(key)
+            if source:
+                return {"key": key, "value": now, "saved": False,
+                        "takes_effect": "at once",
+                        "note": f"changed only for the pictures {source} applies to, "
+                                "until the frame restarts; edit that file to keep it"}
             saved = False
             if args.get("save"):
                 # On the loop, as the REST route does: saving also writes the

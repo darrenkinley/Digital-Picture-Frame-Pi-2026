@@ -170,6 +170,9 @@ class SlideshowController:
     async def _prepare(self, group: list[Record], *, backwards: bool):
         """Decode and lay out a group, using the prefetched copy when it fits."""
         metas = [r.as_meta() for r in group]
+        # Laid out with the settings of the folder it is in.  A prefetched copy
+        # made with other ones does not count as prefetched.
+        self.loader.options = self.frame.prepare_options_for(group)
         prepared = None
         if not backwards and self.loader.prefetched_for(metas):
             prepared = await self.loader.take_prefetched()
@@ -227,6 +230,7 @@ class SlideshowController:
         the texture, the Ken Burns pan, the transition, the play count, the
         caption, the place name and the prefetch of whatever is next.
         """
+        self.frame.use_settings_for(group)
         cfg = self.config
         self.placeholder_shown = False
         self.current = group
@@ -263,6 +267,7 @@ class SlideshowController:
 
         upcoming = self.playlist.peek()
         if upcoming:
+            self.loader.options = self.frame.prepare_options_for(upcoming)
             self.loader.prefetch([r.as_meta() for r in upcoming])
 
     def _show_placeholder(self) -> None:
@@ -278,6 +283,7 @@ class SlideshowController:
         self.renderer.show(Slide(Texture.from_image(image, srgb=True)), transition="fade")
         self.placeholder_shown = (message, subtitle)
         self.current = []
+        self.frame.use_settings_for([])
         self.frame.mark_dirty()
 
     # ------------------------------------------------------------------

@@ -22,6 +22,7 @@ from dataclasses import fields, is_dataclass
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
 from picframe3.config import Config  # noqa: E402
+from picframe3.folder_config import WHOLE_FRAME  # noqa: E402
 from picframe3.uischema import (  # noqa: E402
     ADVANCED,
     NOTES,
@@ -184,6 +185,54 @@ def write_example() -> pathlib.Path:
 # The reference
 # --------------------------------------------------------------------------
 
+FOLDER_PROSE = """\
+## Settings for one folder of pictures
+
+A `config.yaml` inside the picture folders changes the settings for the pictures
+and videos in that folder and everything below it. It has the same sections and
+settings as the main file, and needs only the ones that differ:
+
+```yaml
+# ~/Pictures/2024/Italy/config.yaml
+slideshow:
+  interval: 30
+viewer:
+  mat_style: double
+  show_text: [title, location]
+```
+
+The main file is applied first, then each `config.yaml` from the picture folder
+down to the picture's own folder. The deepest one that names a setting wins. A
+list, such as `show_text`, is replaced as a whole.
+
+Everything in `slideshow` and `viewer` can be set this way, and
+`display.brightness` and `display.background`, except for what has one value for
+the whole frame: {whole_frame}.
+Those, and the other sections, are ignored in a folder's file, with a warning in
+the log if the value differs from the main one. Two portraits shown side by side
+use the settings of the first one's folder.
+
+`slideshow.order` follows the folder selected with the folder filter
+(`library.subfolder`), not the picture on screen, because it decides how the
+whole playlist is put together. Select `2024/Italy` and the pictures play in the
+order its `config.yaml` (or the nearest one above it) names; clear the filter and
+the main order is back. With no folder selected, the `config.yaml` in the picture
+folder itself applies if there is only one picture folder. The filter has to be
+the folder's path from the picture folder down, or its full path.
+
+An edited file is picked up when the next picture is shown. The **Settings** tab
+shows the values for the picture on screen and marks those a folder's file
+decides. Changing one of those there lasts until the frame restarts, the
+configuration is reloaded or the file is edited; **Save to config file** writes
+only the main file.
+"""
+
+
+def folder_section() -> list[str]:
+    return FOLDER_PROSE.format(
+        whole_frame=", ".join(f"`{key}`" for key in sorted(WHOLE_FRAME))).split("\n")
+
+
 def main() -> None:
     out = [
         "# Configuration reference",
@@ -204,6 +253,7 @@ def main() -> None:
         "behind the “Show advanced” switch there. Anything can also be set from MQTT,",
         "or with `picframe3 config --set slideshow.interval=90`.",
         "",
+        *folder_section(),
     ]
     cfg = Config()
     import typing

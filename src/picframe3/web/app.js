@@ -230,6 +230,7 @@ function render(next) {
   if (SCHEMA) preview();
 
   renderRestartNotice();
+  followPicture();
   if (openJob === "motion") drawMotion();
   // No systemd, no power-off: a button that could only ever report a failure
   // is worse than no button.
@@ -1409,10 +1410,65 @@ function indexSchema() {
   if (!jobByName[view] && !OTHERSET.has(view) && view !== "search") view = JOBS[0] ? JOBS[0].name : "pacing";
 }
 const pageKeys = (j) => j.keys.concat(EXTRA[j.name].map((f) => f.key));
-const take = () => { SAVED = {}; ALL.forEach((f) => { SAVED[f.key] = clone(f.value); }); };
+// Never a folder's own value: Save writes the main file, and that says main_value.
+const take = () => {
+  SAVED = {};
+  ALL.forEach((f) => { SAVED[f.key] = clone(f.folder_file ? f.main_value : f.value); });
+};
+const waiting = (f) => !f.folder_file && !same(f, f.value, SAVED[f.key]);
+
+/* The values belong to the picture on screen: a config.yaml in its folder can
+   change them.  The frame counts up when another picture brought other ones,
+   and the page then reads them again -- but never under somebody's hands. */
+let settingsSerial = null;
+let settingsLoading = false;
+function editingSetting() {
+  const el = document.activeElement;
+  return !!el && !!el.closest("#page") &&
+    el.matches("select, textarea, input:not([type=checkbox])");
+}
+
+function followPicture() {
+  const from = (state && state.folder_settings) || {};
+  const line = $("#folder-settings");
+  const files = from.files || [];
+  line.hidden = !files.length;
+  line.textContent = files.length
+    ? `These are the settings for the picture on screen, in ` +
+      `${from.folder || "the top picture folder"}: the main config.yaml, then ` +
+      `${files.join(", then ")}.`
+    : "";
+  if (!SCHEMA || settingsSerial === from.serial || settingsLoading || editingSetting()) return;
+  if ($("#view-settings").hidden || !$("#view-settings").offsetParent) return;
+  rereadSettings().catch(() => {});     // not now: the next state tries again
+}
+
+async function rereadSettings() {
+  settingsLoading = true;
+  const serial = state.folder_settings.serial;
+  let fresh;
+  try { fresh = await api("/api/config/schema"); } finally { settingsLoading = false; }
+  if (editingSetting()) return;         // somebody started typing meanwhile
+  settingsSerial = serial;
+  const shown = () => JSON.stringify([...document.querySelectorAll("#page .row[data-row]")]
+    .map((r) => { const f = byKey[r.dataset.row]; return f && [f.value, f.folder_file]; }));
+  const before = shown();
+  SCHEMA = fresh;
+  indexSchema();
+  // Only when something on this page is different: drawing it again closes the
+  // log, say, under somebody who is reading it.
+  if (shown() !== before) {
+    const scroll = window.scrollY;
+    renderMain();
+    window.scrollTo({ top: scroll });
+  }
+  refreshChrome();
+}
 
 async function loadSettings() {
+  const serial = ((state && state.folder_settings) || {}).serial;
   SCHEMA = await api("/api/config/schema");
+  settingsSerial = serial;
   drawKeys(SCHEMA);
   const first = !ALL.length;
   indexSchema();
@@ -1472,8 +1528,8 @@ function showVal(f, v) {
     default: return v === "" ? "empty" : String(v);
   }
 }
-const changedFields = () => ALL.filter((f) => !same(f, f.value, SAVED[f.key]));
-const nChanged = (keys) => keys.filter((k) => byKey[k] && !same(byKey[k], byKey[k].value, SAVED[k])).length;
+const changedFields = () => ALL.filter(waiting);
+const nChanged = (keys) => keys.filter((k) => byKey[k] && waiting(byKey[k])).length;
 
 /* A setting the frame was just told about: remember the value here too, so the
    page agrees with the frame without asking it again. */
@@ -1655,7 +1711,7 @@ function refreshChrome() {
   document.querySelectorAll("#page .row[data-row]").forEach((r) => {
     const f = byKey[r.dataset.row];
     if (!f) return;
-    const ch = !same(f, f.value, SAVED[f.key]);
+    const ch = waiting(f);
     r.classList.toggle("changed", ch);
     const c = r.querySelector(".ch"); if (c) c.hidden = !ch;
     const rs = r.querySelector(".rs"); if (rs) rs.hidden = same(f, f.value, f.default);
@@ -2332,8 +2388,11 @@ function fieldControl(f, opts = {}) {
     wrap.dataset.row = f.key;
     const def = showVal(f, f.default);
     const where = opts.showSec ? `<span class="where">${escapeHtml(f.secLabel)}</span>` : "";
+    const fromFile = f.folder_file ? `<div class="hint folder-file">Set by ` +
+      `<code>${escapeHtml(f.folder_file)}</code>. A change here lasts until ` +
+      `the frame restarts; edit that file to keep it.</div>` : "";
     wrap.innerHTML =
-      `<div class="l"><h3>${escapeHtml(f.label)}</h3>${where}${note}` +
+      `<div class="l"><h3>${escapeHtml(f.label)}</h3>${where}${note}${fromFile}` +
       `<div class="meta"><button type="button" class="lk" data-det="1">Details</button>` +
       `<code class="kk" hidden>${escapeHtml(f.key)}</code>` +
       `<span>Default ${escapeHtml(def)}</span>` +
@@ -2592,7 +2651,8 @@ function wireEditor(box) {
    page does, not the way the config file does. */
 function unsaved(key) {
   const f = fieldsByKey()[key];
-  $("#saved").textContent = `${f ? f.label : key} changed. Not saved yet.`;
+  $("#saved").textContent = `${f ? f.label : key} changed. ` + (f && f.folder_file
+    ? "For the pictures in this folder, until the frame restarts." : "Not saved yet.");
 }
 
 /* ---- address tiers -------------------------------------------------------
@@ -2723,7 +2783,9 @@ function wireControl(el) {
     send("set_config", { key: el.dataset.key, value });
     $("#saved").textContent =
       `${el.dataset.key} = ${el.type === "password" ? "••••••••" : JSON.stringify(value)}` +
-      "  (not yet written to the config file)";
+      (fieldsByKey()[el.dataset.key]?.folder_file
+        ? "  (for the pictures in this folder, until the frame restarts)"
+        : "  (not yet written to the config file)");
   };
   el.onchange = commit;
 }

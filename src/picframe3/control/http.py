@@ -612,7 +612,9 @@ class HttpServer:
             languages = await _in_thread(locales.options, viewer.locale,
                                          viewer.date_format)
             return schema(self.app.config,
-                          extra_options={"folders": options, "locales": languages})
+                          extra_options={"folders": options, "locales": languages},
+                          folder_files=self.app.setting_sources(),
+                          main=self.app.base_config)
 
         @api.patch("/api/config", dependencies=guard)
         async def patch_config(body: dict, persist: bool = Query(False)):

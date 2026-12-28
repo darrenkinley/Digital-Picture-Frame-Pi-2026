@@ -1208,8 +1208,14 @@ def jobs(config) -> list[dict[str, Any]]:
 
 
 
-def schema(config, extra_options: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Every setting, with enough about each to draw a control for it."""
+def schema(config, extra_options: dict[str, Any] | None = None,
+           folder_files: dict[str, str] | None = None, main=None) -> dict[str, Any]:
+    """Every setting, with enough about each to draw a control for it.
+
+    ``folder_files`` names the settings decided by a config.yaml in the picture
+    folders, and the file each comes from.  ``main`` is the main configuration,
+    for what those would be without it.
+    """
     import typing
 
     sections = []
@@ -1270,6 +1276,10 @@ def schema(config, extra_options: dict[str, Any] | None = None) -> dict[str, Any
                 "ordered": dotted == "viewer.show_text",
                 "live": live,
                 "advanced": dotted in ADVANCED,
+                "folder_file": (folder_files or {}).get(dotted),
+                "main_value": (main.get(dotted)
+                               if main is not None and dotted in (folder_files or {})
+                               else None),
             })
         sections.append({
             "name": section.name,
