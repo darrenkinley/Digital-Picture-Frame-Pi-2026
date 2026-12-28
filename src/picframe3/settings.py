@@ -28,6 +28,7 @@ from typing import Any
 from . import screens, uischema
 from .config import set_time_locale
 from .control.power import PowerSchedule
+from .folder_config import ORDER_KEYS
 from .gfx import transitions
 from .media import geocode as geocode_module
 from .media.geocode import Geocoder
@@ -99,8 +100,11 @@ class ConfigApplier:
         frame.playlist.portrait_pairs = frame.pairs_fit(base.portrait_pairs)
         frame.playlist.pairs_same_folder = bool(base.portrait_pairs_same_folder)
         frame.playlist.recent_days = cfg.recent_days
+        frame.playlist.set_one_of_n(
+            cfg.one_of_n, cfg.one_of_n_repeat, cfg.one_of_n_then_stop)
         if key.endswith("order"):
             frame.playlist.set_order(cfg.order)
+        if key in ORDER_KEYS:
             frame.remember_order()
         if key.endswith("paused"):
             # The settings page has a Paused switch; without this it moved and
@@ -239,6 +243,9 @@ class ConfigApplier:
             frame.playlist.set_filters(
                 frame.playlist.filters.merged({"subfolder": cfg.subfolder}))
             frame.use_settings_for(frame.current)   # that folder may have its own order
+            frame.playlist.start_again()            # the same folder, picked again
+            if frame.slideshow.blank:
+                frame.slideshow.reschedule()
         elif key.endswith("prune_max_fraction") and frame.scanner is not None:
             frame.scanner.prune_max_fraction = cfg.prune_max_fraction
 

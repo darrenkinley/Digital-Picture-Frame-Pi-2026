@@ -692,3 +692,17 @@ def test_without_the_edge_pan_nothing_changes(tmp_path):
     out = prepare.prepare([meta], (1280, 720),
                           prepare.PrepareOptions(fit="auto", kenburns_headroom=1.12))
     assert out.info["picframe3_fit"] == "mat"
+
+
+@pytest.mark.parametrize("fit", ["blur", "contain", "cover", "mat"])
+@pytest.mark.parametrize("pan", [False, True])
+@pytest.mark.parametrize("size", [(915, 458), (679, 900), (120, 90)])
+def test_a_png_with_an_alpha_channel_can_be_shown_every_way(tmp_path, fit, pan, size):
+    """The blurred background could not be mixed from RGBA, so such a picture
+    never came up, and a 1 of N list ran through a folder of them in a second."""
+    path = tmp_path / "alpha.png"
+    Image.new("RGBA", size, (200, 40, 40, 255)).save(path)
+    out = prepare.prepare([PhotoMeta(path=str(path))], (1280, 720),
+                          prepare.PrepareOptions(fit=fit, kenburns_pan=pan))
+    red, green, _ = out.convert("RGB").getpixel((out.width // 2, out.height // 2))
+    assert red > 150 and green < 100

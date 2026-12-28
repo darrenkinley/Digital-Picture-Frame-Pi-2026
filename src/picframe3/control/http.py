@@ -614,7 +614,8 @@ class HttpServer:
             return schema(self.app.config,
                           extra_options={"folders": options, "locales": languages},
                           folder_files=self.app.setting_sources(),
-                          main=self.app.base_config)
+                          main=self.app.base_config,
+                          file_values=self.app.file_values())
 
         @api.patch("/api/config", dependencies=guard)
         async def patch_config(body: dict, persist: bool = Query(False)):

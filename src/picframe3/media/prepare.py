@@ -221,6 +221,9 @@ def _fit_contain(img: Image.Image, size: tuple[int, int],
 
 def _fit_blur(img: Image.Image, size: tuple[int, int], opts: PrepareOptions) -> Image.Image:
     """Letterbox against a blurred, zoomed copy of the picture itself."""
+    # A PNG with an alpha channel arrives as RGBA, which Image.blend() below
+    # refuses to mix with RGB.  _fit_contain() drops the alpha as well.
+    img = img.convert("RGB")
     # Blur at a small size and enlarge: visually identical to a huge-radius
     # Gaussian, and roughly two orders of magnitude cheaper.
     small_w = 96

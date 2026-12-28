@@ -19,6 +19,7 @@ from .events import Action, Bus, Command, State
 from .folder_config import (
     FOLDER_KEYS,
     ORDER_KEY,
+    ORDER_KEYS,
     FolderConfig,
     FolderView,
     selected_folder,
@@ -68,6 +69,9 @@ USB_CHECK_SECONDS = 2.0
 #: What ``library.subfolder`` was in the file when the folder last selected on
 #: the running frame was remembered.
 SUBFOLDER_STATE_KEY = "playlist_subfolder_configured"
+#: ``1_of_N`` and the two switches that go with it as last set on the running
+#: frame, and as the file had them then.
+ONE_OF_N_STATE_KEY = "playlist_one_of_n"
 
 
 def _encode_png(pixels) -> bytes:
@@ -145,7 +149,9 @@ class PicFrame:
         #: memory.  Kept so a remembered choice can tell whether the file has
         #: been edited since (see ``playlist.starting_order``).
         self._file_order = config.slideshow.order
-        #: The same for the selected folder, ``library.subfolder``.
+        #: The same for the ``1_of_N`` settings that go with the order.
+        self._file_one_of_n = self._one_of_n(config)
+        #: And for the selected folder, ``library.subfolder``.
         self._file_subfolder = config.library.subfolder
         #: Set by the restart command; the CLI reads it after the loop ends.
         self.restart_requested = False
@@ -251,17 +257,24 @@ class PicFrame:
         cfg = self._config_for(folder).slideshow
         return self.pairs_fit(cfg.portrait_pairs), bool(cfg.portrait_pairs_same_folder)
 
-    def _view_for(self, group: list[Record], subfolder: str | None = None) -> FolderView:
-        """The settings for a group, with the order of the selected folder."""
+    def _selected_folder(self, subfolder: str | None = None) -> str | None:
         playing = self.base_config.library.picture_folders
         filters = getattr(self.playlist, "filters", None)
         if filters is not None:
             subfolder = filters.subfolder
             if self.playlist.only_under:        # a USB stick has taken over
                 playing = [self.playlist.only_under]
+        return selected_folder(playing, subfolder or "")
+
+    def _view_for(self, group: list[Record], subfolder: str | None = None) -> FolderView:
+        """The settings for a group, with the order of the selected folder."""
         return self.folders.view(self.base_config, _folder_of(group),
-                                 selected_folder(playing, subfolder or ""),
+                                 self._selected_folder(subfolder),
                                  roots=self.picture_roots())
+
+    def finished_seconds(self) -> float:
+        """How long the finished message stays up: a slide of the selected folder."""
+        return float(self._config_for(self._selected_folder()).slideshow.interval)
 
     def _main_order(self) -> str:
         """The playlist order apart from what a selected folder makes of it."""
@@ -269,12 +282,52 @@ class PicFrame:
             return self.base_config.slideshow.order
         return self.playlist.order
 
+    @staticmethod
+    def _one_of_n(cfg: Config) -> list[Any]:
+        s = cfg.slideshow
+        return [s.one_of_n, s.one_of_n_repeat, s.one_of_n_then_stop]
+
+    @staticmethod
+    def _set_one_of_n(cfg: Config, values: list[Any]) -> None:
+        s = cfg.slideshow
+        s.one_of_n, s.one_of_n_repeat, s.one_of_n_then_stop = values
+
+    def file_values(self) -> dict[str, Any]:
+        """What the main file says about what a finished ``1_of_N`` puts back."""
+        return {"library.subfolder": self._file_subfolder,
+                **dict(zip(ORDER_KEYS, [self._file_order, *self._file_one_of_n],
+                           strict=True))}
+
+    def _one_of_n_finished(self) -> None:
+        """A ``1_of_N`` order that does not repeat has reached the end.
+
+        The folder, the order and the settings that belong to it go back to
+        what the main file says, whoever changed them since.
+        """
+        base = self.base_config
+        base.library.subfolder = self._file_subfolder
+        base.slideshow.order = starting_order(self._file_order, None)
+        self._set_one_of_n(base, self._file_one_of_n)
+        self.folders.drop_edits(ORDER_KEYS)
+        self.playlist.set_filters(
+            self.playlist.filters.merged({"subfolder": self._file_subfolder}))
+        self._view = self._view_for(self.current)
+        self.playlist.set_one_of_n(*self._one_of_n(self.config))
+        self.playlist.set_order(starting_order(self.config.slideshow.order, None))
+        self.remember_order()
+        self.remember_subfolder()
+        self._settings_serial += 1
+        _log.info("1 of N has finished; back to the main configuration (order %s, %s)",
+                  self.playlist.order, self.playlist.filters.describe())
+
     def use_settings_for(self, group: list[Record]) -> None:
         """Switch to the settings of the folder this group is in, and to the
         order of the folder the filter selects."""
         old, new = self._view, self._view_for(group)
         self._view = new
         order = new.config.slideshow.order
+        if self._one_of_n(old.config) != self._one_of_n(new.config):
+            self.playlist.set_one_of_n(*self._one_of_n(new.config))
         if (ORDER_KEY in old.sources or ORDER_KEY in new.sources) and (
                 order in ORDER_MODES and order != self.playlist.order):
             self.playlist.set_order(order)
@@ -283,7 +336,8 @@ class PicFrame:
                       else "the main configuration")
         changed = [key for key in sorted(FOLDER_KEYS)
                    if old.config.get(key) != new.config.get(key)]
-        if changed or old.sources != new.sources:
+        if changed or old.sources != new.sources or any(
+                old.config.get(key) != new.config.get(key) for key in ORDER_KEYS):
             self._settings_serial += 1
         renderer = self.renderer
         if not changed or renderer is None:
@@ -438,6 +492,10 @@ class PicFrame:
         # remembered one -- which looks exactly like the choice being lost.
         cfg.slideshow.order = starting_order(
             self._file_order, self.library.get_state(ORDER_STATE_KEY))
+        remembered = self.library.get_state(ONE_OF_N_STATE_KEY)
+        if isinstance(remembered, dict) and (
+                remembered.get("configured") == self._file_one_of_n):
+            self._set_one_of_n(cfg, remembered["values"])
         # Unless the selected folder has an order of its own.  The playlist is
         # made with that one, or it would not carry on where it stopped.
         self._view = self._view_for([], filters.subfolder)
@@ -448,6 +506,9 @@ class PicFrame:
             # into an alphabetical slideshow.  ``order`` alone decides, and an
             # order picked on the running frame survives the restart.
             order=self.config.slideshow.order,
+            one_of_n=self.config.slideshow.one_of_n,
+            one_of_n_repeat=self.config.slideshow.one_of_n_repeat,
+            one_of_n_then_stop=self.config.slideshow.one_of_n_then_stop,
             filters=filters,
             recent_days=cfg.slideshow.recent_days,
             reshuffle_after=cfg.slideshow.reshuffle_after,
@@ -455,6 +516,7 @@ class PicFrame:
             pairs_same_folder=cfg.slideshow.portrait_pairs_same_folder,
         )
         self.playlist.pair_rules = self._pair_rules
+        self.playlist.on_finished = self._one_of_n_finished
         self.playlist.use_ai_tags = bool(cfg.mcp.use_ai_tags)
         self._apply_usb_scope()
         self.remember_subfolder()
@@ -1203,6 +1265,7 @@ class PicFrame:
         _log.debug("command %s %s (from %s)", action.value, payload, command.source)
 
         if action is Action.NEXT:
+            self.playlist.start_again()         # only if it had stopped
             await self._advance()
         elif action is Action.PREVIOUS:
             await self._advance(backwards=True)
@@ -1251,6 +1314,7 @@ class PicFrame:
             # is a person, and the motion sensor leaves their choice alone
             # for a while (see _apply_motion).
             self._manual_display_at = time.monotonic()
+            self.slideshow.turned_screen_off = False    # theirs now, even if off already
             self.set_display(want)
         elif action is Action.BRIGHTNESS:
             value = float(payload.get("value", 1.0))
@@ -1282,6 +1346,7 @@ class PicFrame:
             self._apply_setting(payload.get("key", ""), payload.get("value"))
         elif action is Action.SET_FILTERS:
             self.set_filters(payload)
+            self.playlist.start_again()         # the same folder, picked again
             await self._advance()
         elif action is Action.RESCAN:
             asyncio.create_task(self._rescan())
@@ -1447,9 +1512,13 @@ class PicFrame:
             # written, so a reload is no reason to throw away the order last
             # picked on the web page or in Home Assistant.
             fresh.slideshow.order = self._main_order()
+        file_one_of_n = self._one_of_n(fresh)
+        if file_one_of_n == self._file_one_of_n:
+            self._set_one_of_n(fresh, self._one_of_n(self.base_config))
         self.config = fresh
         self._file_order = file_order
         self._file_subfolder = file_subfolder
+        self._file_one_of_n = file_one_of_n
         # The folders' files are read again too, and still apply on top.
         self.folders.forget()
         self._view = self._view_for(self.current)
@@ -1931,6 +2000,7 @@ class PicFrame:
             # of one that ran out in the dark: whoever just switched the screen
             # on should get to look at it.
             self._next_change_at = time.monotonic() + self.config.slideshow.interval
+        self.slideshow.display_switched(on)
         self._dirty = True
         _log.info("display %s", "on" if on else "off")
 
@@ -2211,6 +2281,8 @@ class PicFrame:
         changed = self.playlist.set_scope(only_under, leave_out)
         if changed:
             self.use_settings_for(self.current)     # the stick may name an order
+            if self.slideshow.blank:
+                self.slideshow.reschedule()         # nothing advances in the dark
             _log.info("%s (%d pictures)",
                       "playing the USB stick" if only_under
                       else "playing the picture folders", self.playlist.size)
@@ -2335,6 +2407,7 @@ class PicFrame:
             playlist_position=self.playlist.position if self.playlist else 0,
             playlist_round=self.playlist.round if self.playlist else 1,
             playlist_remaining=self.playlist.remaining if self.playlist else 0,
+            stopped=self.slideshow.blank,
             filters=self._filters_payload(),
             scanning=self._scanning,
             restart_required=sorted(self._restart_needed),
@@ -2464,6 +2537,7 @@ class PicFrame:
         target = base.save(path) if path else base.save()
         self._config_dirty = False
         self._file_order = base.slideshow.order
+        self._file_one_of_n = self._one_of_n(base)
         self._file_subfolder = base.library.subfolder
         self.remember_order()
         self.remember_subfolder()
@@ -2490,6 +2564,10 @@ class PicFrame:
         try:
             self.library.set_state(ORDER_STATE_KEY, {
                 "order": self._main_order(), "configured": self._file_order,
+            })
+            self.library.set_state(ONE_OF_N_STATE_KEY, {
+                "values": self._one_of_n(self.base_config),
+                "configured": self._file_one_of_n,
             })
         except Exception:                   # pragma: no cover - index unwritable
             _log.exception("could not remember the playlist order")
