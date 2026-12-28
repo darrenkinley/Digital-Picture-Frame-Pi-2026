@@ -112,6 +112,17 @@ without reinstalling or restarting anything.
      Pause is a plain button like the others; while the frame is paused it
      reads "Paused" and is filled with the full page's accent colour (the
      blue-violet, #4f46e5 light / #8f8aff dark), and a tap carries on.
+   - Remove: a button of its own between those three and Folder, the full
+     width of the column, so that its edges line up with the buttons above and
+     below. Its word is in the full page's danger colour (red). It asks for
+     confirmation, naming the picture, then sends upstream's delete action,
+     which moves the picture to the deleted folder; the full page's Removed
+     tab can put it back. The slideshow carries on behind the question, so ask
+     the frame for its state again after the OK: if it now shows another
+     picture, remove nothing and say so. It is disabled when there is no
+     picture, and a refusal (http.allow_delete off) shows in the error line.
+     The old fork doesn't have this button: it was added during the
+     first/bootstrap rebuild.
    - Folder: a select with "All folders" plus each folder with its picture
      count, from upstream's filters API. Choosing one sets the folder filter.
      If the folder selected now isn't in the list, it is still shown.

@@ -80,6 +80,7 @@ authentication as everything else — point any OpenAPI client at it.
 | GET | `/api/openapi.json` | the OpenAPI schema |
 | GET | `/api/docs` | a plain-text notice; see above |
 | GET | `/api/health` | liveness, no auth |
+| GET | `/lite/` | the page for phones, see below |
 | POST | `/api/{action}` | shorthand, e.g. `POST /api/next` — **registered last**, see below |
 
 **Calling the API from a page of your own.** A script on the frame itself, curl
@@ -491,6 +492,30 @@ back. Doing that as an ordinary user needs one narrow polkit rule —
 `power-off` action, nothing else — which `picframe3 setup` installs and
 `picframe3 doctor` checks. Without it the Pi stays on, the frame comes back
 rather than leaving a dark screen, and the journal says why.
+
+## Lite page for phones
+
+A second, much simpler page for a phone: the picture on the wall, Previous,
+Pause, Next and Remove, the folder, the brightness, captions, screen, restart, shutdown
+and the Pacing settings. It is at `http://<frame>:9000/lite/`.
+
+It lives in `~/.config/picframe3/lite/` on the frame (`index.html`, `app.js`,
+`style.css`) and is yours to edit: save, load the page again, and the change is
+there. Nothing needs installing or restarting, and an update leaves it alone. A
+new button needs only `data-action="<action>"` in `index.html`, with an action
+from the table at the top of this page.
+
+A phone that opens the bare address `http://<frame>:9000/` is sent to the lite
+page, as long as `index.html` is in that folder. Computers and tablets get the
+full page, and so does a phone that asks for the desktop site. `/index.html` is
+always the full page, on every device; the lite page's *All settings* link goes
+there.
+
+To start over, delete `~/.config/picframe3/lite` and run the installer again,
+which puts back the page it came with. (That copy is in `src/picframe3/lite/`;
+the frame does not serve it.) To do without the lite page, delete the folder
+and phones get the full page on their next visit. Installing a new version
+puts it back.
 
 ## Light and dark
 
