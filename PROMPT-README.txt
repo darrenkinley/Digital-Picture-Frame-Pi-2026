@@ -11,8 +11,8 @@ features that Wolfgang decided not to take into his own code.
 Each PROMPT-*.txt is a set of instructions for Claude Code that adds one of
 Darren's features to a clean copy of Wolfgang's latest release. They describe
 what the feature does, not which lines to change, so they keep working when
-his code moves on. Each one points Claude to the commits in Darren's fork
-where the feature first appeared, to use as a guide.
+his code moves on. Each one points Claude to the commit in Darren's fork that
+adds the feature to Wolfgang's 3.41.0, to use as a guide.
 
 THE PROMPTS, IN THE ORDER TO APPLY THEM
 ---------------------------------------
@@ -73,10 +73,9 @@ Apply them in this order. Features 3 to 6 check whether the earlier ones
 are present and skip the parts that need them, but the full set is only
 tested in order.
 
-On my-changes the prompt files themselves were added as +darren6 (version
-3.39.0+darren6), before feature 6. In a rebuild they come in with prompt 1
-instead, so there is no separate step for them, and a full rebuild ends at
-+darren7.
+There is no +darren6: in the old fork that number was used for the prompt
+files themselves. In a rebuild they come in with prompt 1 instead, so there is
+no separate step for them, and a full rebuild ends at +darren7.
 
 
 HOW TO APPLY THEM TO A NEW RELEASE OF WOLFGANG'S CODE
@@ -149,28 +148,46 @@ way. A new feature goes at the end of the list, both here and in
 README_my-changes.md, and gets the next number after the last one used.
 
 
+AFTER A REBUILD: POINTING THE PROMPTS AT THE NEW COMMITS
+--------------------------------------------------------
+The prompts keep working without this, as long as my-changes stays on GitHub.
+Do it only when a rebuild has turned out better than the code the prompts point
+to now, for example after a big change by Wolfgang. Tell Claude:
+
+     Update the PROMPT files as PROMPT-README.txt describes
+
+1. When: after every feature is tested, committed and pushed.
+2. What to change: the commit IDs, the branch name and Wolfgang's version in
+   each prompt's "REFERENCE IMPLEMENTATION", the list below, and notes that
+   are no longer true. Check that the functions and files the prompts name
+   exist in the new code.
+3. What to leave alone: Darren's own edits, what each feature does, and the
+   version number. This is not a feature, so +darrenN does not go up.
+4. Back up the prompt files first, in ~/bin/BACKUPS. Show Darren every change,
+   and commit and push only when he says so.
+
+
 WHERE THE ORIGINAL CODE IS
 --------------------------
-The prompts refer to commits in Darren's fork. They can be read with:
+The prompts refer to commits on the branch my-changes of Darren's fork on
+GitHub: Wolfgang's 3.41.0 with all the features, one commit for each.
 
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+  +darren1  e4db6a1cbbc5  README_my-changes and the prompt files
+  +darren2  44b305b161c9  per-directory-configs
+  +darren3  f5cdf22516e8  Order_1ofN
+  +darren4  1505d11ddd0b  HTML-lite
+  +darren5  b1fd30de24d3  directory-aliases
+  +darren7  959ba7e32d89  per-directory-configs-saving
 
-The first/bootstrap rebuild should use
+They can be read with:
 
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
-
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-  
-and both the first/bootstrap rebuild and subsequent rebuilds use
-
-     git fetch darren
+     git fetch origin
      git show <commit>
 
-The last merged version of all the features is the branch my-changes at
-3.41.0+darren7 (commit 094c1b3), in the local folder
-~/bin/Digital-Picture-Frame-Pi-2026-COMPLETE. Keep that folder: the prompts
-use it as their reference, and it is no longer on GitHub.
+Leave my-changes as it is: don't delete it, and don't rebase, squash or
+force-push it, or the commits the prompts point to are lost. Rebuilds go on
+new darren-<version> branches.
+
+The fork as it was before (3.41.0+darren7, commit 094c1b3) is in the local
+folder ~/bin/Digital-Picture-Frame-Pi-2026-COMPLETE. The prompts no longer
+need it. It is only a backup.

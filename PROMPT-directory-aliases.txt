@@ -24,43 +24,25 @@ This feature doesn't need the others. If the lite page
 
 REFERENCE IMPLEMENTATION
 ------------------------
-The feature already exists in Darren's fork, written against older versions.
+The feature already exists in Darren's fork, written for upstream's 3.41.0.
 Read it to understand the intent, then write it fresh for the current code.
 
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+It is one commit on the branch my-changes of Darren's fork on GitHub, which
+is the remote "origin" in his clone:
 
-The first/bootstrap rebuild should use
+  git fetch origin
+  git show b1fd30de24d301013f946e70c4795a5984466382   # the feature
+  git show b1fd30de24d301013f946e70c4795a5984466382:tests/test_folder_aliases.py
 
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
-  git fetch darren
-  git show darren/my-changes:README_my-changes.md
+In web/app.js look for aliasPicker, aliasEditor and wireAliasEditor (the
+Library settings), fillFolderMenu, fillFilterFolders, showFilterFolder and
+fillGridFolders (the Library page), searchMenu (also in lite/app.js) and
+nestedUnder. For the caption element look for folder_alias, alias_for,
+folder_alias_subfolders and nested_in. Where the commit differs from this
+description, the description wins.
 
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-  git fetch darren
-  git show 819f577598acc7d3600071bcdca349b0e735f3af   # the feature, on 3.29.0
-  git show darren/my-changes:tests/test_folder_aliases.py
-
-On darren/my-changes the full-page parts were adapted twice: to upstream's
-3.31.0 restyle (merge commit 56659cd13a4e83f687feb04472c3ee87db2bfdda) and to
-the 3.33.0 settings-page rebuild (merge commit
-454012b95a9f15949997086e2994a28b8e2f3d4c: "fields are drawn through addField,
-alias menu above the subfolder"). Look for aliasPicker, aliasEditor and
-wireAliasEditor in darren/my-changes:src/picframe3/web/app.js.
-
-"Use only Folder Aliases" and the "(no alias, select a folder)" entry were
-added later, on 3.39.0, on the branch feature/directory-aliases-revised. The
-commits above don't have them, and show older texts in the alias menu. Look
-for use_only_folder_aliases, fillFolderMenu, fillFilterFolders,
-showFilterFolder and fillGridFolders on that branch, or on darren/my-changes
-once it is merged. Where the older commits differ, this description wins.
-
-The "Folder alias" caption element and "Attach sub-folder paths" were added
-after that, on the branch minor-fixes. Look for folder_alias, alias_for,
-folder_alias_subfolders, nested_in and nestedUnder there.
+The finished fork is the branch origin/my-changes. It has the later feature
+mixed in, so take only what belongs to this one.
 
 
 WHAT THE FEATURE DOES
@@ -186,9 +168,8 @@ if it had been typed into "Show only this subfolder".
      state's "aliases_only", and the FILTER menu names the selected alias
      (the state's "alias") or folder in an extra selected entry, which the
      full list then replaces.
-   - Both menus can be searched, whether they list folders or aliases. The
-     old fork (darren/my-changes) doesn't have this; it was added in the
-     rebuild on 3.41.0 (look for searchMenu in web/app.js and lite/app.js).
+   - Both menus can be searched, whether they list folders or aliases (look
+     for searchMenu in web/app.js and lite/app.js).
      * Clicking a menu opens the whole list, with an empty box saying "Type to
        search…". Typing keeps only the entries whose name has every typed
        word in it, in any order, ignoring capitals and accents. The number in

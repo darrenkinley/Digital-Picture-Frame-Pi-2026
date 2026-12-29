@@ -18,8 +18,8 @@ its own commit:
 
 BACKGROUND
 ----------
-Darren used to keep his features on a long-lived branch (my-changes) and merge
-each new upstream release into it. Wolfgang declined to take the features
+Darren used to keep his features on a long-lived branch (the old my-changes)
+and merge each new upstream release into it. Wolfgang declined to take the features
 upstream, and the merges kept getting harder (for example, his 3.33.0 rewrite
 of the settings page). So the fork is now rebuilt on each new upstream release
 instead: start from a clean copy of his release, then apply one prompt file per
@@ -32,21 +32,12 @@ commands he can paste.
 
 WHERE TO GET THE CURRENT TEXT
 -----------------------------
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+From Darren's fork on GitHub, which is the remote "origin" in his clone. Take
+the README from its newest build branch: the newest darren-* branch before this
+one, or my-changes if there isn't one yet. For my-changes that is:
 
-The first/bootstrap rebuild should use
-
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
-  git fetch darren
-  git show darren/my-changes:README_my-changes.md
-
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-  git fetch darren
-  git show darren/my-changes:README_my-changes.md
+  git fetch origin
+  git show origin/my-changes:README_my-changes.md
 
 Also take the six prompt files, and PROMPT-README.txt, which explains them:
 PROMPT-document-my-changes.txt, PROMPT-per-directory-configs.txt,
@@ -141,8 +132,9 @@ WHAT TO DO
    of Wolfgang's README.md (GitHub prefers .github/README.md; his README.md
    stays as it is). Keep it short: what the fork is, the table of features
    from b, what the version suffix means, and links to ../README_my-changes.md,
-   ../PROMPT-README.txt and ../README.md. Start from the current copy:
-     git show darren/my-changes:.github/README.md
+   ../PROMPT-README.txt and ../README.md. Start from the current copy,
+   on the same branch as above:
+     git show origin/my-changes:.github/README.md
 
 3. Version: set <upstream version>+darren1 in both pyproject.toml and
    src/picframe3/__init__.py (for example 3.40.0+darren1).

@@ -25,33 +25,23 @@ marked [PER-DIR]. If it doesn't, skip them.
 
 REFERENCE IMPLEMENTATION
 ------------------------
-The feature already exists in Darren's fork, written against older versions.
+The feature already exists in Darren's fork, written for upstream's 3.41.0.
 Read it to understand the intent and the edge cases, then write it fresh for
 the current code. Don't cherry-pick: the surrounding code has changed.
 
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+It is one commit on the branch my-changes of Darren's fork on GitHub, which
+is the remote "origin" in his clone:
 
-The first/bootstrap rebuild should use
+  git fetch origin
+  git show f5cdf22516e839c3c1279b2c8dfea902765300e1   # the feature
+  git show f5cdf22516e839c3c1279b2c8dfea902765300e1:tests/test_one_of_n.py
 
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
+That commit also fixes a crash in upstream's media/prepare.py: a PNG with an
+alpha channel on the blurred background. If upstream still has it, fix it here
+too.
 
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-  
-and both the first/bootstrap rebuild and subsequent rebuilds use
-
-  git fetch darren
-  git show e4775920679c02c3c8ba60ed078a6da6f17863a4   # 1_of_N and 1_of_N_repeat
-  git show 61f25ef515e9ac6bd51a3d3f4c637446b762bc9c   # 1_of_N_then_stop
-  git show darren/my-changes:tests/test_one_of_n.py
-
-The latest copy of the whole fork is the branch darren/my-changes. It has the
-settings drawn on upstream's card-based settings page from 3.33.0 onward (see
-merge commit 454012b95a9f15949997086e2994a28b8e2f3d4c: "The two 1_of_N switches
-are two cards rather than one box"). It also has the other features mixed in.
+The finished fork is the branch origin/my-changes. It has the later features
+mixed in, so take only what belongs to this one.
 
 
 WHAT THE FEATURE DOES

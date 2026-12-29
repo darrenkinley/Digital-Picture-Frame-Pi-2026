@@ -21,34 +21,22 @@ This feature does not need any of the others.
 
 REFERENCE IMPLEMENTATION
 ------------------------
-The feature already exists in Darren's fork, written against older versions.
+The feature already exists in Darren's fork, written for upstream's 3.41.0.
 Read it to understand the intent and the edge cases, then write it fresh for
 the current code. Don't cherry-pick or copy whole files: the surrounding code
 has changed.
 
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+It is one commit on the branch my-changes of Darren's fork on GitHub, which
+is the remote "origin" in his clone:
 
-The first/bootstrap rebuild should use
+  git fetch origin
+  git show 44b305b161c953963174449c7184dc18b79afb27   # the feature
+  git show 44b305b161c953963174449c7184dc18b79afb27:src/picframe3/folder_config.py
+  git show 44b305b161c953963174449c7184dc18b79afb27:tests/test_folder_config.py
 
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
-
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-  
-and both the first/bootstrap rebuild and subsequent rebuilds use
-
-  git fetch darren
-  git show 0d48b99c290805db206a1c808e8ba70ddfcba1e8   # the feature, on 3.26.1
-  git show darren/my-changes:src/picframe3/folder_config.py
-  git show darren/my-changes:tests/test_folder_config.py
-
-The latest copy of the whole fork is the branch darren/my-changes. It has the
-feature adapted to upstream's settings page as rebuilt in 3.33.0 (see merge
-commit 454012b95a9f15949997086e2994a28b8e2f3d4c). It also has the other four
-features mixed in, so take only what belongs to this one.
+The finished fork is the branch origin/my-changes. It has the later features
+mixed in, and there PROMPT-per-directory-configs-saving.txt has replaced part
+5 below, so take only what belongs to this one.
 
 
 WHAT THE FEATURE DOES

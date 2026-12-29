@@ -25,34 +25,23 @@ they're not.
 
 REFERENCE IMPLEMENTATION
 ------------------------
-The feature already exists in Darren's fork, written against older versions.
+The feature already exists in Darren's fork, written for upstream's 3.41.0.
 Read it to understand the intent, then fit it to the current code.
 
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+It is one commit on the branch my-changes of Darren's fork on GitHub, which
+is the remote "origin" in his clone:
 
-The first/bootstrap rebuild should use
-
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
-
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-
-and both the first/bootstrap rebuild and subsequent rebuilds use
-
-  git fetch darren
-  git show f1e84893c55ffc2793c7de930fd90593b58f4fb4   # server side, page, tests
-  git show b257438bfec95efcee43c3eb34be24b54477db02   # caption button, Shutdown
-  git show darren/my-changes:src/picframe3/lite/index.html
-  git show darren/my-changes:src/picframe3/lite/app.js
-  git show darren/my-changes:src/picframe3/lite/style.css
-  git show darren/my-changes:tests/test_lite_page.py
+  git fetch origin
+  git show 1505d11ddd0b821bcfada99222b6094892e38f34   # server side, page, tests
+  git show 1505d11ddd0b821bcfada99222b6094892e38f34:src/picframe3/lite/index.html
+  git show 1505d11ddd0b821bcfada99222b6094892e38f34:src/picframe3/lite/app.js
+  git show 1505d11ddd0b821bcfada99222b6094892e38f34:src/picframe3/lite/style.css
+  git show 1505d11ddd0b821bcfada99222b6094892e38f34:tests/test_lite_page.py
 
 The page files (index.html, app.js, style.css) are plain HTML/JS/CSS with no
-build step. Start from the latest copies on darren/my-changes. Leave out the
-"Folder alias" menu for now (the directory-aliases prompt adds it). Then check
+build step. Start from the copies in that commit. The finished ones on
+origin/my-changes also have the "Folder alias" menu and the search in the
+folder menus, which the directory-aliases prompt adds later. Then check
 every API call they make against upstream's current API (docs/API.md and the
 HTTP server code), because endpoints, actions and state fields may have been
 renamed.
@@ -121,8 +110,6 @@ without reinstalling or restarting anything.
      the frame for its state again after the OK: if it now shows another
      picture, remove nothing and say so. It is disabled when there is no
      picture, and a refusal (http.allow_delete off) shows in the error line.
-     The old fork doesn't have this button: it was added during the
-     first/bootstrap rebuild.
    - Folder: a select with "All folders" plus each folder with its picture
      count, from upstream's filters API. Choosing one sets the folder filter.
      If the folder selected now isn't in the list, it is still shown.

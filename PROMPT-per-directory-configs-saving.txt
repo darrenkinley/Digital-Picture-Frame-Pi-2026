@@ -28,27 +28,20 @@ isn't there. Parts marked [1OFN] need Order_1ofN; skip them if it isn't there.
 
 REFERENCE IMPLEMENTATION
 ------------------------
-The feature already exists in Darren's fork. Read it to understand the intent
-and the edge cases, then write it fresh for the current code. Don't
-cherry-pick or copy whole files: the surrounding code has changed.
+The feature already exists in Darren's fork, written for upstream's 3.41.0.
+Read it to understand the intent and the edge cases, then write it fresh for
+the current code. Don't cherry-pick or copy whole files: the surrounding code
+has changed.
 
-The first/bootstrap rebuild of Darren's fork using this revised procedure is
-identified by having only a main branch, Wolfgang's upstream, and a single
-my-changes branch.
+It is one commit on the branch my-changes of Darren's fork on GitHub, which
+is the remote "origin" in his clone:
 
-The first/bootstrap rebuild should use
+  git fetch origin
+  git show 959ba7e32d8975ccfb3aa7ff1181e6681f24506f   # the feature
+  git show 959ba7e32d8975ccfb3aa7ff1181e6681f24506f:tests/test_folder_saving.py
 
-  git remote add darren /home/darrenk/bin/Digital-Picture-Frame-Pi-2026-COMPLETE
-
-and subsequent rebuilds should use
-
-  git remote add darren https://github.com/darrenkinley/Digital-Picture-Frame-Pi-2026.git
-  
-and both the first/bootstrap rebuild and subsequent rebuilds use
-
-  git fetch darren
-  git log darren/feature/per-directory-configs-saving   # the feature, on 3.39.0
-  git show darren/my-changes:tests/test_folder_saving.py
+It also does a few things this description doesn't mention, listed at the end
+of its commit message. Keep them.
 
 Look for local_keys, LOCAL_JOBS, LOCAL_MORE_SECTIONS, LOCAL_EXTRA, LOCAL_NEVER
 and NESTED_IN in uischema.py; UNSET, save,
