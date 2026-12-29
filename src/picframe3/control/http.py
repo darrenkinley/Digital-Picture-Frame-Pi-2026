@@ -654,19 +654,38 @@ class HttpServer:
             # sample in the frame's own date format.
             from .. import locales
 
-            viewer = self.app.config.viewer
+            viewer = self.app.base_config.viewer
             languages = await _in_thread(locales.options, viewer.locale,
                                          viewer.date_format)
             names = await _in_thread(self.app.folder_choices)
             aliases = await _in_thread(self._alias_options)
-            return schema(self.app.config,
+            local = await _in_thread(self.app.local_settings)
+            # The main configuration, not what a folder's file makes of it for
+            # the picture on screen: that is what Save writes.
+            return schema(self.app.base_config,
                           extra_options={"folders": options, "locales": languages,
                                          "folder-names": [{"name": n, "label": n}
                                                           for n in names],
                                          "aliases": aliases},
                           folder_files=self.app.setting_sources(),
-                          main=self.app.base_config,
-                          file_values=self.app.file_values())
+                          file_values=self.app.file_values(), local=local)
+
+        @api.post("/api/config/folder", dependencies=guard)
+        async def save_folder_config():
+            """Write the selected folder's local values into its config.yaml.
+
+            Which file that is, the frame works out from the folder filter; the
+            request does not name one.
+            """
+            await asyncio.sleep(0.2)     # let the settings land first
+            try:
+                return {"ok": True, "file": self.app.save_folder_settings()}
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except OSError as exc:
+                raise HTTPException(
+                    500, f"cannot write {exc.filename or 'the file'}: "
+                         f"{exc.strerror or exc}") from exc
 
         @api.patch("/api/config", dependencies=guard)
         async def patch_config(body: dict, persist: bool = Query(False)):

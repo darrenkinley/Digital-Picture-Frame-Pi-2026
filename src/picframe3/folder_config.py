@@ -13,10 +13,17 @@ a synced folder from reconfiguring the Pi.
 
 The order of the playlist, and the ``1_of_N`` settings that go with it, are the
 exception.  They cannot change from picture to picture, so they follow the folder the filter selects (``library.subfolder``).
+
+The settings page can write one of these files too, the selected folder's own
+(:meth:`FolderConfig.save`).  Changes made there apply at once and are held per
+file until then.  Only the settings the page offers a local value for are
+written (``uischema.local_keys``); the rest of the file stays as it was, though
+its comments and layout do not.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import logging
 import math
@@ -32,6 +39,15 @@ from .library.playlist import ORDER_MODES
 _log = logging.getLogger(__name__)
 
 CONFIG_NAME = "config.yaml"
+
+
+class _Unset:
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+#: The edit that takes a setting out of a folder's file: inherited again.
+UNSET = _Unset()
 
 #: In the sections a folder may change, what belongs to the frame as a whole:
 #: how the playlist is built, whether it is paused, the empty screen.
@@ -85,9 +101,10 @@ class FolderConfig:
 
     def __init__(self) -> None:
         self._read: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
-        #: Changes made on the running frame to a value a file decides.  They
-        #: last until that file changes, the configuration is reloaded or the
-        #: frame restarts: the frame never writes into the picture folders.
+        #: Local values changed on the settings page and not saved yet, by
+        #: file, also for a file that does not exist yet.  They last until
+        #: they are saved, the file changes on disk, the configuration is
+        #: reloaded or the frame restarts.
         self._edits: dict[str, dict[str, Any]] = {}
 
     def forget(self) -> None:
@@ -96,7 +113,100 @@ class FolderConfig:
         self._edits.clear()
 
     def edit(self, path: str, key: str, value: Any) -> None:
-        self._edits.setdefault(path, {})[key] = copy.deepcopy(value)
+        """Change one local value of *path*, or take it away with ``UNSET``."""
+        self._edits.setdefault(path, {})[key] = (
+            value if value is UNSET else copy.deepcopy(value))
+
+    def own(self, path: str, base: Config) -> dict[str, Any]:
+        """What the file says, as saved: none of the edits."""
+        return dict(self._settings(path, base) or {})
+
+    def local(self, path: str, base: Config) -> dict[str, Any]:
+        """The file's values with the edits not saved yet on top."""
+        return _merged(self.own(path, base), self._edits.get(path))
+
+    def pending(self, path: str, base: Config) -> dict[str, Any]:
+        """The edits that make a difference to the file as it is saved."""
+        own = self.own(path, base)          # first: it drops edits that are void
+        return {key: value for key, value in self._edits.get(path, {}).items()
+                if own.get(key, UNSET) != value}
+
+    def save(self, path: str, base: Config, managed: Iterable[str]) -> bool:
+        """Write the local values into *path*; False when no file is left.
+
+        Of the settings in *managed*, those with a local value are written and
+        the others taken out.  Everything else in the file is kept.  With no
+        edits to write, the file is not touched, comments and all.
+
+        ``ValueError`` for a file that is not a mapping, whose contents a
+        rewrite would throw away, and for one edited on disk since the changes
+        were made.  On any error the edits stay, except in that last case.
+        """
+        import yaml
+
+        if _is_main_file(path, base):
+            raise ValueError(f"{path} is the main configuration file")
+        raw: dict[str, Any] = {}
+        if os.path.lexists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    raw = yaml.safe_load(fh) or {}
+            except (ValueError, RecursionError, yaml.YAMLError) as exc:
+                raise ValueError(
+                    f"{path} cannot be read ({exc}); fix or delete it first") from exc
+            if not isinstance(raw, dict):
+                raise ValueError(f"{path} is not laid out like a config.yaml; "
+                                 "fix or delete it first")
+        had_edits = bool(self._edits.get(path))
+        values = self.local(path, base)
+        if had_edits and path not in self._edits:
+            raise ValueError(f"{path} was edited in the meantime, so the changes "
+                             "made here were dropped")
+        if not self.pending(path, base):
+            self._edits.pop(path, None)
+            return os.path.exists(path)
+
+        for key in managed:
+            section, name = key.split(".", 1)
+            if isinstance(raw.get(section), dict):
+                raw[section].pop(name, None)
+            if key in values:
+                if not isinstance(raw.get(section), dict):
+                    raw[section] = {}
+                raw[section][name] = _plain(values[key])
+        raw = {section: content for section, content in raw.items()
+               if content not in (None, {})}
+        if raw:
+            _write(path, yaml.safe_dump(raw, sort_keys=False, allow_unicode=True,
+                                        default_flow_style=False))
+            _log.info("folder settings written to %s", path)
+        elif os.path.lexists(path):
+            os.remove(path)
+            _log.info("folder settings: removed %s, nothing left in it", path)
+        self._read.pop(path, None)
+        self._edits.pop(path, None)
+        return bool(raw)
+
+    def overrides_below(self, folder: str, base: Config,
+                        known: Iterable[str]) -> dict[str, list[tuple[str, Any]]]:
+        """What files in folders deeper than *folder* set, by setting.
+
+        *known* are the folders with pictures; every folder between them and
+        *folder* is looked in as well.  Each setting maps to pairs of the
+        folder, from *folder* down, and its value, the nearest first.
+        """
+        folder = os.path.abspath(folder)
+        below: set[str] = set()
+        for path in known:
+            path = os.path.abspath(path)
+            while path.startswith(folder.rstrip("/") + "/") and path not in below:
+                below.add(path)
+                path = os.path.dirname(path)
+        out: dict[str, list[tuple[str, Any]]] = {}
+        for path in sorted(below, key=lambda p: (p.count("/"), p)):
+            for key, value in self.local(os.path.join(path, CONFIG_NAME), base).items():
+                out.setdefault(key, []).append((os.path.relpath(path, folder), value))
+        return out
 
     def drop_edits(self, keys: Iterable[str]) -> None:
         keys = tuple(keys)
@@ -146,8 +256,9 @@ class FolderConfig:
         for folder in chain:
             path = os.path.join(folder, CONFIG_NAME)
             settings = self._settings(path, base)
-            if settings is not None:
-                out.append((path, {**settings, **self._edits.get(path, {})}))
+            edits = self._edits.get(path)
+            if settings is not None or edits:
+                out.append((path, _merged(settings or {}, edits)))
         return out
 
     def _settings(self, path: str, base: Config) -> dict[str, Any] | None:
@@ -155,8 +266,10 @@ class FolderConfig:
         try:
             stat = os.stat(path)
         except OSError:
-            self._read.pop(path, None)
-            self._edits.pop(path, None)
+            # Edits may be for a file not written yet; one that was there and
+            # is gone has changed on disk.
+            if self._read.pop(path, None) is not None:
+                self._edits.pop(path, None)
             return None
         if not os.path.isfile(path) or _is_main_file(path, base):
             return None
@@ -165,10 +278,46 @@ class FolderConfig:
         if known is None or known[0] != stamp:
             # Only when it changed, so a mistake is one warning in the log
             # rather than one for every picture in the folder.
+            if known is not None:           # else they are from before it was read
+                self._edits.pop(path, None)
             known = (stamp, _load(path, base))
             self._read[path] = known
-            self._edits.pop(path, None)
         return known[1]
+
+
+def _merged(settings: dict[str, Any], edits: dict[str, Any] | None) -> dict[str, Any]:
+    return {key: value for key, value in {**settings, **(edits or {})}.items()
+            if value is not UNSET}
+
+
+def _plain(value: Any) -> Any:
+    """A value as YAML can write it: lists, not tuples."""
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
+def _write(path: str, text: str) -> None:
+    """All of it or nothing, also if the power goes: as Config.save does it."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+    with contextlib.suppress(OSError):
+        folder = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
 
 
 def _is_main_file(path: str, base: Config) -> bool:
@@ -267,7 +416,7 @@ def _load(path: str, base: Config) -> dict[str, Any]:
                 _log.warning("%s: ignoring %s: %s", path, key, problem)
                 continue
             try:
-                settings[key] = _checked(key, scratch.set(key, value))
+                settings[key] = checked(key, scratch.set(key, value))
             except (TypeError, ValueError, OverflowError) as exc:
                 _log.warning("%s: bad value for %s (%s); ignoring", path, key, exc)
     if ignored:
@@ -278,7 +427,7 @@ def _load(path: str, base: Config) -> dict[str, Any]:
     return settings
 
 
-def _checked(key: str, value: Any) -> Any:
+def checked(key: str, value: Any) -> Any:
     """Refuse what has the right type but could not be drawn or played."""
     if key == ORDER_KEY and value not in ORDER_MODES:
         raise ValueError(f"not one of {', '.join(ORDER_MODES)}")

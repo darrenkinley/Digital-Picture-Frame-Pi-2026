@@ -223,10 +223,12 @@ folder itself applies if there is only one picture folder. The filter has to be
 the folder's path from the picture folder down, or its full path.
 
 An edited file is picked up when the next picture is shown. The **Settings** tab
-shows the values for the picture on screen and marks those a folder's file
-decides. Changing one of those there lasts until the frame restarts, the
-configuration is reloaded or the file is edited; **Save to config file** writes
-only the main file.
+shows the main file's values, and beside them the ones in the selected folder's
+own `config.yaml`, where you can change them too: **Save folder settings** writes
+that file, **Save global settings** the main one. Saving a folder's file keeps
+what the page does not show, but not its comments. Everything else that changes a
+setting (Home Assistant, the lite page, the keys) changes the main one; the
+pictures of a folder with a value of its own keep that.
 """
 
 

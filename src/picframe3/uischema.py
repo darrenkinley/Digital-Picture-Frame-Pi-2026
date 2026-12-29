@@ -15,6 +15,7 @@ reference and the settings page can never disagree.
 
 from __future__ import annotations
 
+import functools
 import os
 from collections.abc import Sequence
 from dataclasses import MISSING, fields, is_dataclass
@@ -1259,15 +1260,41 @@ def jobs(config) -> list[dict[str, Any]]:
 
 
 
+#: The cards whose settings can have a local value besides the main one: what
+#: the selected folder's own config.yaml says.
+LOCAL_JOBS = ("pacing", "framing", "captions", "video", "screen")
+#: The sections of which all the others can too: the "More in ..." rows.
+LOCAL_MORE_SECTIONS = ("slideshow", "viewer")
+#: And this one, under "More in Display".
+LOCAL_EXTRA = ("display.background",)
+#: But not these, although a folder's file may set them: they keep the Pi from
+#: running out of memory on a large picture.
+LOCAL_NEVER = ("viewer.max_decode_megapixels", "viewer.shrink_oversized")
+
+
+@functools.cache
+def local_keys() -> frozenset[str]:
+    """The settings the page offers a local value for, and writes to a folder."""
+    from .folder_config import FOLDER_KEYS, ORDER_KEYS
+
+    allowed = FOLDER_KEYS.union(ORDER_KEYS)
+    wanted = {key for job in JOBS if job["name"] in LOCAL_JOBS for key in job["fields"]}
+    wanted.update(key for key in allowed if key.split(".")[0] in LOCAL_MORE_SECTIONS)
+    wanted.update(LOCAL_EXTRA)
+    return frozenset(wanted & allowed - set(LOCAL_NEVER))
+
+
 def schema(config, extra_options: dict[str, Any] | None = None,
-           folder_files: dict[str, str] | None = None, main=None,
-           file_values: dict[str, Any] | None = None) -> dict[str, Any]:
+           folder_files: dict[str, str] | None = None,
+           file_values: dict[str, Any] | None = None,
+           local: dict[str, Any] | None = None) -> dict[str, Any]:
     """Every setting, with enough about each to draw a control for it.
 
     ``folder_files`` names the settings decided by a config.yaml in the picture
-    folders, and the file each comes from.  ``main`` is the main configuration,
-    for what those would be without it.  ``file_values`` is what the main file
-    says about settings the frame puts back to that by itself.
+    folders for the picture on screen, and the file each comes from.
+    ``file_values`` is what the main file says about settings the frame puts
+    back to that by itself.  ``local`` is the page's local column, as
+    ``PicFrame.local_settings`` gives it.
     """
     import typing
 
@@ -1338,9 +1365,7 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 "only_with": ONLY_WITH.get(dotted),
                 "instead_of": INSTEAD_OF.get(dotted),
                 "folder_file": (folder_files or {}).get(dotted),
-                "main_value": (main.get(dotted)
-                               if main is not None and dotted in (folder_files or {})
-                               else None),
+                "local_ok": dotted in local_keys(),
                 **({"file_value": file_values[dotted]}
                    if dotted in (file_values or {}) else {}),
             })
@@ -1359,4 +1384,5 @@ def schema(config, extra_options: dict[str, Any] | None = None,
 
         options["locales"] = locales.options(config.viewer.locale,
                                              config.viewer.date_format)
-    return {"sections": sections, "options": options, "jobs": jobs(config)}
+    return {"sections": sections, "options": options, "jobs": jobs(config),
+            "local": local}

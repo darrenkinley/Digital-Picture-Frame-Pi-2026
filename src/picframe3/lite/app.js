@@ -507,8 +507,8 @@ function drawField(f) {
   if (f.kind === "csv") input.placeholder = "comma separated";
   if (f.note) box.append(hint(f.note));
   if (f.folder_file) {
-    box.append(hint(`Set by \`${f.folder_file}\`. A change here lasts until the frame ` +
-                    "restarts; edit that file to keep it."));
+    box.append(hint(`The picture on screen uses the value in \`${f.folder_file}\`. ` +
+                    "A change here is for all the other pictures."));
   }
 
   input.onchange = () => {
