@@ -67,7 +67,7 @@ The easiest way to install/run my fork is as follows;
      ```
   1. run the installer (requires sudo/root privs)
 
-     A fresh clone starts on `main`, which is Wolfgang's code. Switch to my branch first:
+     A fresh clone starts on `my-changes`, my branch with all the features. In an older clone, switch to it first:
 
      ```
      git checkout my-changes

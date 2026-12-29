@@ -187,7 +187,3 @@ They can be read with:
 Leave my-changes as it is: don't delete it, and don't rebase, squash or
 force-push it, or the commits the prompts point to are lost. Rebuilds go on
 new darren-<version> branches.
-
-The fork as it was before (3.41.0+darren7, commit 094c1b3) is in the local
-folder ~/bin/Digital-Picture-Frame-Pi-2026-COMPLETE. The prompts no longer
-need it. It is only a backup.

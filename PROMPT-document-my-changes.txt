@@ -45,8 +45,7 @@ PROMPT-Order_1ofN.txt, PROMPT-HTML-lite.txt, PROMPT-directory-aliases.txt and
 PROMPT-per-directory-configs-saving.txt. If they are already in the working
 folder, use those: they are Darren's newest copies, so never overwrite them.
 Otherwise take them from the previous build branch (the newest darren-* branch,
-or my-changes if there isn't one yet). Never take them from the -COMPLETE
-folder, which has older copies.
+or my-changes if there isn't one yet).
 
 
 WHAT TO DO
