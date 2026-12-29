@@ -239,6 +239,8 @@ folders inside it, and the number beside it counts them all. The same goes for
 the **Folder** list in the filter panel, which decides what the frame shows.
 Choosing a folder shows that folder and the folders inside it, and nothing
 else: `Trail` does not bring in a folder called `rail_trail` somewhere else.
+Both lists can be searched: click one and type, and only the names with every
+word you typed in them stay (`maui 2024` finds `2024/20241102 - Maui`).
 In the **Show only the pictures in this folder** setting you can also type
 part of a name. Text that is not the name of one of your folders is looked for
 anywhere in the path, so `2004` there shows every folder with 2004 in its

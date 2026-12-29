@@ -194,6 +194,8 @@ def test_the_files_the_packaged_page_borrows_are_there(client, lite):
     links = re.findall(r'(?:href|src)="([^"]+)"', _packaged("index.html"))
     links += re.findall(r'url\("([^"]+)"\)', _packaged("style.css"))
     for link in links:
+        if link.startswith("data:"):
+            continue
         path = link if link.startswith("/") else f"/lite/{link}"
         assert _get(client, path, IPHONE).status_code == 200, path
     assert "/index.html" in links
@@ -202,6 +204,16 @@ def test_the_files_the_packaged_page_borrows_are_there(client, lite):
 def test_every_element_the_script_looks_for_is_on_the_page():
     ids = set(re.findall(r'id="([^"]+)"', _packaged("index.html")))
     assert set(re.findall(r'\$\("([^"]+)"\)', _packaged("app.js"))) <= ids
+
+
+def test_both_folder_menus_can_be_searched():
+    page, script = _packaged("index.html"), _packaged("app.js")
+    for name in ("alias", "folder"):
+        assert re.search(rf'<select id="{name}" hidden>', page), name
+        assert re.search(rf'<label for="{name}-find">', page), name
+        assert re.search(rf'<input id="{name}-find"[^>]*role="combobox"', page), name
+        assert f'<div id="{name}-list" class="combo-list" role="listbox"' in page, name
+        assert f'searchMenu("{name}")' in script
 
 
 # -- the installer -----------------------------------------------------------

@@ -502,39 +502,212 @@ function drawLibraryCount() {
               : "the frame is showing all of them");
 }
 
+/* ---- a menu you can search ------------------------------------------------
+   The Library's two folder menus can be hundreds of lines long.  Each is still
+   a select, hidden, which holds the list and what is chosen; in front of it is
+   a box that shows the choice, opens the list when clicked, and keeps only the
+   names that have every typed word in them.  Nothing changes until a line is
+   picked: leaving the box, or Esc, puts back what it said. */
+const combos = {};
+const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function searchMenu(id) {
+  const select = $(`#${id}`), input = $(`#${id}-find`), list = $(`#${id}-list`);
+  let open = false, active = -1, drawn = "";
+  const chosen = () => select.options[select.selectedIndex];
+  const lines = () => [...list.querySelectorAll("[role=option]")];
+
+  const mark = (index) => {
+    active = index;
+    lines().forEach((li, i) => li.classList.toggle("is-active", i === index));
+    const li = lines()[index];
+    if (li) input.setAttribute("aria-activedescendant", li.id);
+    else input.removeAttribute("aria-activedescendant");
+    li?.scrollIntoView({ block: "nearest" });
+  };
+  const draw = () => {
+    const words = plain(input.value).split(/\s+/).filter(Boolean);
+    // By name alone: the number in brackets is not part of it, and "2024"
+    // must not find a folder that happens to hold 2024 pictures.
+    const found = [...select.options].map((o, i) => [o, i]).filter(([o]) => {
+      const name = plain(o.dataset.name || o.text);
+      return words.every((w) => name.includes(w));
+    });
+    list.innerHTML = found.map(([o, i]) =>
+      `<li id="${id}-o${i}" role="option" data-index="${i}" title="${escapeHtml(o.value)}"
+           aria-selected="${o === chosen()}">${escapeHtml(o.text)}</li>`).join("") ||
+      `<li class="combo-none">Nothing matches “${escapeHtml(input.value.trim())}”</li>`;
+    drawn = signature();
+    mark(words.length ? (found.length ? 0 : -1) : found.findIndex(([o]) => o === chosen()));
+  };
+  const signature = () => JSON.stringify([select.selectedIndex, [...select.options].map((o) => o.text)]);
+  /* Called whenever the list or the choice may have changed. */
+  const sync = () => {
+    if (!open) {
+      input.value = chosen()?.text || "";
+      input.title = chosen()?.value || "";
+    } else if (signature() !== drawn) draw();
+  };
+  const show = () => {
+    if (open) return;
+    open = true;
+    input.value = "";
+    input.placeholder = "Type to search…";
+    list.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    // Wider than the box when the names are, but never off the screen.
+    list.classList.remove("to-left");
+    draw();
+    list.classList.toggle("to-left",
+      list.getBoundingClientRect().right > document.documentElement.clientWidth - 8);
+  };
+  const hide = () => {
+    open = false;
+    input.placeholder = "";
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    sync();
+  };
+  const pick = (li) => {
+    if (!li) return;
+    const before = select.value;
+    select.selectedIndex = Number(li.dataset.index);
+    hide();
+    // On a phone the keyboard goes away with the list.
+    if (matchMedia("(pointer: coarse)").matches) input.blur();
+    if (select.value !== before) select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  input.addEventListener("click", show);
+  input.addEventListener("input", () => {
+    const typed = input.value;
+    if (!open) { show(); input.value = typed; }   // typed over a closed box
+    draw();
+  });
+  input.addEventListener("blur", hide);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) { show(); return; }
+      const last = lines().length - 1;
+      mark(Math.max(0, Math.min(last, active + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open) pick(lines()[active]); else show();
+    } else if (e.key === "Escape" && open) {
+      e.preventDefault();
+      hide();
+    }
+  });
+  // Pressing the list must not take the focus from the box, which closes it.
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  list.addEventListener("click", (e) => pick(e.target.closest("[role=option]")));
+  combos[id] = { sync, input };
+  sync();
+}
+searchMenu("f-folder");
+searchMenu("folder");
+
 /* The folder lists are filled when the Library opens, and a folder that comes
    into being later -- the first upload, the first picture mailed in -- was not
    in them until the page was reloaded.  This reads both again and keeps what
-   is chosen. */
-function fillFilterFolders(rows) {
-  const target = $("#f-folder");
+   is chosen.  With "Use only Folder Aliases" on, both offer the aliases in
+   place of the folders. */
+let aliasesOnly = false;
+/* Opening the Library wants the lists in three places at once: they share one
+   request, which the frame needs a moment to answer on a large library. */
+let filtersAsked = null;
+function filtersOnce() {
+  if (!filtersAsked) {
+    filtersAsked = api("/api/filters");
+    filtersAsked.finally(() => setTimeout(() => (filtersAsked = null), 2000)).catch(() => {});
+  }
+  return filtersAsked;
+}
+/* The words that say whether the menus offer folders or folder aliases.  The
+   state document says which as soon as the page connects, before the lists
+   themselves arrive. */
+function setFolderMode(only) {
+  aliasesOnly = !!only;
+  $("#f-folder-label").textContent = aliasesOnly ? "Folder Alias" : "Folder";
+  $("#f-folder").options[0].textContent = aliasesOnly ? "All aliases" : "All folders";
+  $("#folder").options[0].textContent = aliasesOnly ? "All folder aliases" : "All folders";
+  Object.values(combos).forEach((c) => c.sync());
+}
+function fillFolderMenu(target, rows) {
   const chosen = target.value;
   while (target.options.length > 1) target.remove(1);
   rows.forEach((row) => {
-    const option = document.createElement("option");
-    option.value = row.name;
-    option.textContent = `${row.name} (${fmt(row.count)})`;
+    const option = new Option(`${row.label} (${fmt(row.count)})`, row.value);
+    option.dataset.name = row.label;
     target.appendChild(option);
   });
   target.value = chosen;
+  combos[target.id].sync();
 }
-async function fillGridFolders() {
+function fillFilterFolders(body) {
+  setFolderMode(body.aliases_only);
+  fillFolderMenu($("#f-folder"), aliasesOnly
+    ? body.aliases.map((a) => ({ value: a.folder, label: a.name, count: a.count }))
+    : body.folders.map((f) => ({ value: f.name, label: f.name, count: f.count })));
+  showFilterFolder((state && state.filters) || body.filters);
+}
+
+/* The frame can be showing a folder that has no alias, chosen on the Settings
+   page or before the aliases took over.  The menu then names it, because a
+   menu left blank would clear the folder the next time any filter changes. */
+function showFilterFolder(f) {
+  if (!f || document.activeElement === combos["f-folder"].input) return;
+  nameFilterFolder(f);
+  combos["f-folder"].sync();
+}
+function nameFilterFolder(f) {
+  const target = $("#f-folder");
+  if ("aliases_only" in f && !!f.aliases_only !== aliasesOnly) setFolderMode(f.aliases_only);
+  if (!aliasesOnly) {
+    target.querySelector("[data-no-alias]")?.remove();
+    const now = (f.folder_choice === "(other)" ? "" : f.subfolder) ?? "";
+    target.value = now;
+    if (target.selectedIndex >= 0 || !now) return;
+    // Not in the list yet (it is still on its way): named until it arrives.
+    const option = new Option(now, now, true, true);
+    option.dataset.noAlias = "1";
+    target.appendChild(option);
+    return;
+  }
+  const now = f.subfolder || "";
+  target.querySelector("[data-no-alias]")?.remove();
+  target.value = now;
+  if (target.selectedIndex >= 0) return;
+  // Before the list has arrived, the alias the frame is showing is named
+  // from the state document; the list then takes its place.
+  const option = new Option(f.alias || `${now} (no alias)`, now, true, true);
+  option.dataset.noAlias = "1";
+  target.appendChild(option);
+}
+
+async function fillGridFolders(filters) {
   const target = $("#folder");
-  const chosen = target.value;
-  const folders = await api("/api/library/folders");
-  while (target.options.length > 1) target.remove(1);
-  folders.forEach((f) => {
-    const opt = document.createElement("option");
-    opt.value = f.path;
-    opt.textContent = `${f.path.split("/").slice(-2).join("/")} (${f.count})`;
-    target.appendChild(opt);
-  });
-  target.value = chosen;
+  const body = filters || await filtersOnce();
+  target.options[0].textContent = body.aliases_only ? "All folder aliases" : "All folders";
+  fillFolderMenu(target, body.aliases_only
+    ? body.aliases.map((a) => ({ value: a.path, label: a.name, count: a.count }))
+    : (await api("/api/library/folders")).map((f) => (
+      { value: f.path, label: f.path.split("/").slice(-2).join("/"), count: f.count })));
+  // The folder chosen here is no longer offered: back to all of them, and the
+  // grid with it.
+  if (target.selectedIndex < 0) {
+    target.value = "";
+    combos.folder.sync();
+    loadLibrary();
+  }
 }
 async function refreshFolderLists() {
   try {
-    await fillGridFolders();
-    if (filterKnown) fillFilterFolders((await api("/api/filters")).folders);
+    const body = await filtersOnce();
+    await fillGridFolders(body);
+    fillFilterFolders(body);
   } catch (err) { /* the lists stay as they were */ }
 }
 
@@ -542,7 +715,7 @@ async function refreshFolderLists() {
 async function loadFilterOptions() {
   if (filterKnown) return;
   filterKnown = true;
-  const body = await api("/api/filters");
+  const body = await filtersOnce();
   const fill = (selector, rows, asOption) => {
     const target = $(selector);
     rows.forEach((row) => {
@@ -553,7 +726,7 @@ async function loadFilterOptions() {
     });
   };
   loadDateWindows();
-  fillFilterFolders(body.folders);
+  fillFilterFolders(body);
   fill("#f-tag-list", body.tags, false);
   fill("#f-place-list", body.locations, false);
   showFilter(body.filters);
@@ -568,7 +741,7 @@ function showFilter(f) {
     const el = $(selector);
     if (el && document.activeElement !== el) el.value = value ?? "";
   };
-  set("#f-folder", f.folder_choice === "(other)" ? "" : f.subfolder);
+  showFilterFolder(f);
   set("#f-tags", f.tags_text);
   set("#f-place", f.location_contains);
   set("#f-from", f.date_from_text);
@@ -1413,7 +1586,8 @@ function indexSchema() {
   const jobKeys = new Set(JOBS.flatMap((j) => j.keys));
   OTHER = SCHEMA.sections.filter((x) => !claimed.has(x.name));
   OTHERSET = new Set(OTHER.map((x) => x.name));
-  LEFT = ALL.filter((f) => !jobKeys.has(f.key) && !OTHERSET.has(f.sec));
+  // A setting drawn inside another one's control (nested_in) is not a row.
+  LEFT = ALL.filter((f) => !jobKeys.has(f.key) && !OTHERSET.has(f.sec) && !f.nested_in);
   OWNER = {};
   JOBS.forEach((j) => { if (!OWNER[j.section]) OWNER[j.section] = j.name; });
   EXTRA = {};
@@ -1512,7 +1686,7 @@ function norm(f, v) {
   if (v === null || v === undefined) {
     if (f.kind === "number" || f.kind === "int") return "";
     if (["csv", "numbers", "pick", "tiers"].includes(f.kind)) return [];
-    if (f.kind === "json") return {};
+    if (["json", "aliases"].includes(f.kind)) return {};
     if (f.kind === "bool") return false;
     return "";
   }
@@ -1541,6 +1715,10 @@ function showVal(f, v) {
     case "csv": case "numbers": return v.length ? v.join(", ") : "empty";
     case "json": { const s = JSON.stringify(v); return s.length > 46 ? s.slice(0, 44) + "…" : s; }
     case "tiers": return `${v.length} tiers`;
+    case "aliases": {
+      const n = Object.keys(v).length;
+      return n ? `${n} alias${n === 1 ? "" : "es"}` : "none";
+    }
     default: return v === "" ? "empty" : String(v);
   }
 }
@@ -1620,10 +1798,13 @@ function renderMain() {
   if (view === "search") {
     head = `<p class="crumb">Settings / Search</p><h1>${icon("all", 34)}<span>Search results</span></h1>`;
     const toks = viewQuery.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = ALL.filter((f) => {
+    const hit = (f) => {
       const hay = `${f.label} ${f.note} ${f.key} ${f.secLabel}`.toLowerCase();
       return toks.every((t) => hay.includes(t));
-    });
+    };
+    // A nested setting is found as the one it is drawn in.
+    const list = ALL.filter((f) => !f.nested_in &&
+      (hit(f) || ALL.some((n) => n.nested_in && n.nested_in[0] === f.key && hit(n))));
     head += `<p class="fnote">${list.length} of ${ALL.length} settings match “${escapeHtml(viewQuery)}”, ` +
       `advanced ones included.</p>`;
     let last = "";
@@ -1712,10 +1893,12 @@ function wireIn(root) {
   root.querySelectorAll("[data-editor]").forEach(wireEditor);
   wireDependents(root);
   wireAlternatives(root);
+  wireAliases(root);
 }
 
 /* One card; a switch that is the alternative to another goes next to it. */
 function addRow(box, f, opts = {}) {
+  if (f.key === "library.subfolder") box.appendChild(aliasPicker());
   const el = fieldControl(f, { ...opts, row: true });
   const other = f.instead_of && box.querySelector(`[data-row="${f.instead_of}"]`);
   if (!other) return box.appendChild(el);
@@ -1850,7 +2033,8 @@ const SCENE = '<i style="left:0;right:0;bottom:0;height:42%;background:#5d7a52">
   '<i style="left:55%;bottom:30%;width:34%;height:34%;background:#7f9a6f;border-radius:50% 50% 0 0"></i>' +
   '<i style="left:12%;top:14%;width:9%;aspect-ratio:1;background:#f3e3a4;border-radius:50%"></i>';
 const CAPTXT = { title: "Evening on the river", caption: "Dinner by the Tagus",
-  date: "12 August 2024", location: "Lisbon, Portugal" };
+  date: "12 August 2024", location: "Lisbon, Portugal", folder: "20240812 - Lisbon",
+  folder_alias: "Lisbon" };
 
 $("#ask").onclick = () => { asked = !asked; $("#ask").setAttribute("aria-pressed", asked); preview(); };
 $("#night").onclick = () => { night = !night; $("#night").setAttribute("aria-pressed", night); preview(); };
@@ -2368,7 +2552,7 @@ function optionList(name) {
 function fieldControl(f, opts = {}) {
   const wrap = document.createElement("div");
   wrap.className = "field";
-  const wide = ["pick", "pick-string", "json", "tiers"].includes(f.kind);
+  const wide = ["pick", "pick-string", "json", "tiers", "aliases"].includes(f.kind);
   const plain = f.kind === "json" && f.key in EDITORS;
   if (wide) wrap.classList.add("field-wide");
 
@@ -2426,6 +2610,9 @@ function fieldControl(f, opts = {}) {
     case "tiers":
       control = tiersEditor(f);
       break;
+    case "aliases":
+      control = aliasEditor(f);
+      break;
     case "csv":
       control = `<input type="text" data-key="${escapeHtml(f.key)}" data-kind="csv" ` +
                 `value="${escapeHtml((f.value || []).join(", "))}" ` +
@@ -2478,6 +2665,153 @@ function fieldControl(f, opts = {}) {
                    `<details class="keydetails"><summary>Details</summary>` +
                    `<div class="hint key">${f.key}</div></details>`;
   return wrap;
+}
+
+/* ---- folder aliases ------------------------------------------------------
+   Short names for long folders.  Picking one only fills in "Show only this
+   subfolder" below it: the menu has no setting of its own, so it shows
+   whichever alias matches that box, however the box came to say it. */
+function aliasPicker() {
+  const wrap = document.createElement("div");
+  wrap.className = "row";
+  wrap.innerHTML = `<div class="l"><h3>Folder alias</h3>
+    <div class="hint">Fills in “Show only this subfolder” below.
+      <button class="linkish" type="button">Add or change aliases</button></div></div>
+    <div class="r"><select id="alias-pick" aria-label="Folder alias"></select></div>`;
+  return wrap;
+}
+
+function fillAliases(form) {
+  const pick = form.querySelector("#alias-pick");
+  const box = form.querySelector('[data-key="library.subfolder"]');
+  if (!pick || !box) return;
+  const aliases = optionList("aliases");
+  const now = box.value.trim().replace(/\/+$/, "");
+  const match = aliases.findIndex((a) => now && (a.folder === now || a.path === now));
+  const none = aliases.length ? "(no alias, select a folder)" : "No aliases yet";
+  pick.innerHTML = `<option value="">${none}</option>` + aliases.map((a, i) =>
+    `<option value="${i}" title="${escapeHtml(a.folder)}">` +
+    `${escapeHtml(a.name)}  (${fmt(a.count)})</option>`).join("");
+  pick.value = match < 0 ? "" : String(match);
+  pick.disabled = !aliases.length;
+}
+
+function wireAliases(form) {
+  const pick = form.querySelector("#alias-pick");
+  const box = form.querySelector('[data-key="library.subfolder"]');
+  if (pick && box) {
+    fillAliases(form);
+    pick.onchange = () => {
+      // "(no alias, select a folder)" empties the box and moves there: with a
+      // folder still in it, the browser suggests only that one.  It also ends
+      // "Use only Folder Aliases", so that every folder is offered everywhere.
+      const alias = pick.value === "" ? null : optionList("aliases")[Number(pick.value)];
+      box.value = alias ? alias.folder : "";
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+      if (alias) return;
+      allowEveryFolder();
+      box.focus();
+    };
+    box.addEventListener("change", () => fillAliases(form));
+    pick.closest(".row").querySelector(".linkish").onclick = () => {
+      if (!$("#page [data-aliases]")) go(claimedBy(byKey["library.folder_aliases"]));
+      $("#page [data-aliases]")?.scrollIntoView({ block: "center" });
+    };
+  }
+  form.querySelectorAll("[data-aliases]").forEach(wireAliasEditor);
+}
+
+function allowEveryFolder() {
+  const key = "library.use_only_folder_aliases";
+  const tick = $(`#page [data-key="${key}"]`);   // in another group of cards
+  if (tick) {
+    if (tick.checked) tick.click();
+  } else if (byKey[key]?.value) {          // a search shows the menu without it
+    byKey[key].value = false;
+    send("set_config", { key, value: false });
+    unsaved(key);
+  }
+}
+
+function aliasRow(name, folder) {
+  return `<div class="alias-row">
+    <input type="text" class="alias-name" value="${escapeHtml(name)}"
+           placeholder="short name" aria-label="Short name">
+    <input type="text" class="alias-folder" list="alias-folders" value="${escapeHtml(folder)}"
+           placeholder="folder" aria-label="Folder">
+    ${removeButton()}
+  </div>`;
+}
+
+function aliasEditor(f) {
+  // Alphabetical, compared the way the frame sorts the menu (app.folder_aliases).
+  const low = ([name]) => name.trim().toLowerCase();
+  const sorted = Object.entries(f.value || {})
+    .sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0));
+  return `<div data-aliases data-key="${escapeHtml(f.key)}" data-kind="list">
+    <div class="alias-rows">${sorted
+      .map(([name, folder]) => aliasRow(name, folder)).join("")}</div>
+    <datalist id="alias-folders">${optionList(f.options).map((o) =>
+      `<option value="${escapeHtml(o.name)}">`).join("")}</datalist>
+    <button class="btn" type="button" data-add-alias>Add an alias</button>
+  </div>`;
+}
+
+/* The order they are written in says nothing. */
+function sameAliases(a, b) {
+  const text = (x) => JSON.stringify(Object.entries(x || {}).sort());
+  return text(a) === text(b);
+}
+
+function wireAliasEditor(box) {
+  const rows = box.querySelector(".alias-rows");
+  let asked = 0;
+  const commit = async () => {
+    const mine = ++asked;
+    const value = {};
+    for (const row of rows.children) {
+      const name = row.querySelector(".alias-name").value.trim();
+      const folder = row.querySelector(".alias-folder").value.trim();
+      if (!name || !folder) continue;              // still being filled in
+      if (Object.hasOwn(value, name)) {
+        $("#saved").textContent = `Two aliases are called “${name}” — not saved`;
+        return;
+      }
+      value[name] = folder;
+    }
+    await send("set_config", { key: box.dataset.key, value });
+    if (mine !== asked) return;                    // a later change has the word
+    const n = Object.keys(value).length;
+    $("#saved").textContent = `${box.dataset.key} = ${n} alias${n === 1 ? "" : "es"}` +
+      "  (not yet written to the config file)";
+    // The menu above offers what the frame makes of them, so ask it, once it
+    // has taken them in -- and leave the rows alone, because one of them may
+    // be half typed.
+    for (let tries = 0; tries < 6; tries++) {
+      await new Promise((done) => setTimeout(done, 300));
+      const fresh = await api("/api/config/schema");
+      if (mine !== asked) return;                  // changed again meanwhile
+      const f = fresh.sections.flatMap((x) => x.fields).find((x) => x.key === box.dataset.key);
+      if (!sameAliases(f.value, value)) continue;
+      SCHEMA = fresh;
+      indexSchema();
+      fillAliases($("#page"));
+      return;
+    }
+    throw new Error("not taken");
+  };
+  box.onchange = () => commit().catch(() => {
+    $("#saved").textContent = "The frame did not take the aliases. Try again.";
+  });
+  box.onclick = (e) => {
+    if (e.target.closest("[data-add-alias]")) {
+      rows.insertAdjacentHTML("beforeend", aliasRow("", ""));
+      rows.lastElementChild.querySelector(".alias-name").focus();
+    } else if (e.target.closest("[data-remove]")) {
+      e.target.closest(".alias-row").remove();
+      box.onchange();
+    }
+  };
 }
 
 /* ---- plain editors for the settings that are really lists ----------------
@@ -2879,16 +3213,29 @@ function pickList(key, chosen, available, asArray, reorder) {
         <span>${escapeHtml(byName[name])}</span></label>
       ${reorder ? `<button type="button" data-move="-1" title="Move up">▲</button>
       <button type="button" data-move="1" title="Move down">▼</button>` : ""}
+      ${nestedUnder(key, name, on)}
     </li>`).join("");
   return `<ol class="caption-list" data-pick-list data-key="${escapeHtml(key)}" data-kind="list"
               data-array="${asArray ? 1 : 0}"${reorder ? " data-ordered" : ""}>${rows}</ol>`;
+}
+
+/* A setting that belongs to one entry of the list (nested_in: [list key,
+   entry]) is drawn as an indented tick box under that entry, and moves with
+   it.  It is a setting of its own, saved by wireControl like any tick box,
+   and greyed out while its entry is not ticked. */
+function nestedUnder(key, name, on) {
+  return ALL.filter((f) => f.nested_in && f.nested_in[0] === key && f.nested_in[1] === name)
+    .map((f) => `<label class="sub-pick" title="${escapeHtml(f.note || "")}">` +
+      `<input type="checkbox" data-key="${escapeHtml(f.key)}" data-kind="bool"` +
+      `${f.value ? " checked" : ""}${on ? "" : " disabled"}>` +
+      `<span>${escapeHtml(f.label)}</span></label>`).join("");
 }
 
 function wirePickList(list) {
   const asArray = list.dataset.array === "1";
   const commit = () => {
     const names = [...list.querySelectorAll("li")]
-      .filter((li) => li.querySelector("input").checked)
+      .filter((li) => li.querySelector(":scope > label > input").checked)
       .map((li) => li.dataset.name);
     // A mat style is a string, as picframe had it; the rest are real lists.
     const value = asArray ? names : (names.join(" ") || "single");
@@ -2909,7 +3256,10 @@ function wirePickList(list) {
   };
   list.onchange = (e) => {
     if (e.target.type !== "checkbox") return;
-    e.target.closest("li").classList.toggle("on", e.target.checked);
+    if (e.target.closest(".sub-pick")) return;          // its own setting
+    const li = e.target.closest("li");
+    li.classList.toggle("on", e.target.checked);
+    li.querySelectorAll(".sub-pick input").forEach((sub) => { sub.disabled = !e.target.checked; });
     commit();
   };
 }

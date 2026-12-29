@@ -143,7 +143,8 @@ NOTES = {
     "viewer.mat_videos": "Videos go in the same mat as photographs: when a photograph of the video's shape would be matted (always with fit `mat`, or by the rules of `auto`), the video plays inside the mat's window instead of over the whole screen. Off, videos play over the whole screen as before.",
     "viewer.mat_light": "**A lamp from the top left** is a framed print under a ceiling light: the mat casts a thin, nearly black shadow along the top and left edges of the photograph, and the bottom and right edges of the opening catch a little light. **Soft light from the top left** is the same direction with a wide, soft shadow, as by a window. **Even all round** puts the same soft shadow on all four edges of the photograph, the look before 3.17.0. In all three the cut edges of a chamfered opening are dark at the top left and bright at the bottom right. The float styles sit on the board and have no shadow inside the opening either way.",
     "viewer.font": "Path to a .ttf. Empty finds DejaVu, Noto or Liberation. Characters it has no glyph for (Chinese, Japanese, Korean, Thai, Indic…) are drawn with a Noto fallback font when fonts-noto-core and fonts-noto-cjk are installed. Han characters with no kana or Hangul beside them take the letter shapes of the frame's locale: zh_TW Traditional, zh_CN Simplified, ko_KR Korean, anything else Japanese.",
-    "viewer.show_text": "What is written over the picture, in the order it is written.",
+    "viewer.show_text": "What is written over the picture, in the order it is written. `folder_alias` writes the name of the folder alias (Library settings) whose folder holds the picture, the innermost one if several do, and nothing for a picture outside every alias; `folder` writes the picture's own folder name.",
+    "viewer.folder_alias_subfolders": "Only used with the `folder_alias` caption element, and drawn under it in the list. On, the alias is followed by the sub-folders between its folder and the picture, each after ` / `: `2019 Maui / Darrens phone`. A picture directly in the alias's folder still gets the alias alone.",
     "viewer.text_separator": "Written between the caption elements.",
     "viewer.text_size": "Caption type size, in pixels at 1080p.",
     "viewer.text_seconds": "How long the caption stays up after each change. 0 writes nothing by itself — the caption then appears only when you ask for it.",
@@ -176,6 +177,8 @@ NOTES = {
     "library.rescan_interval": "Full walk as a backstop behind inotify, in seconds. 0 disables it.",
     "library.scan_on_start": "Index at startup. Off is faster to start but new files wait for the watch.",
     "library.deleted_folder": "Where “Remove” moves a picture. Every removal is written to removals.jsonl in this folder — when it went, where it came from, and what it was. A removed picture also stays out of the slideshow if the file turns up again, under any name, from a sync or a backup; the Removed tab says when that has happened and is where you let it back in. That tab reads the journal, can put a picture back, and can empty the trash: that deletes the files and keeps the lines about them.",
+    "library.folder_aliases": "Short names for folders with long ones, offered in a menu above “Show only this subfolder”. Each is a name and a folder, written from the picture folder down (`2024/20241102 - Maui`) or in full.",
+    "library.use_only_folder_aliases": "Keep the folder menus on the Library page short: they offer only the folder aliases below, not every folder. Picking “(no alias, select a folder)” in the Folder alias menu switches this off again.",
     "library.subfolder": "Show only the pictures in this folder and the folders inside it. Pick one of your folders, or type part of a name to catch every folder that contains it. Empty shows everything.",
     "library.prune_max_fraction": "How much of the index one scan may drop, as a fraction. A picture folder on a stick or a share is briefly absent now and then, and every file under it then looks deleted — this is what stops that from throwing away the play history and the place names. 0 removes the safeguard.",
     "sync.enabled": "Run Syncthing on this frame. Switching it on installs it if it is missing and starts it with the Pi; switching it off stops it and leaves the folder, the pairings and the photographs exactly where they are.",
@@ -331,6 +334,7 @@ LABELS = {
     "mat_style": "Mat styles",
     "mat_light": "Light on the mat",
     "show_text": "Caption elements",
+    "folder_alias_subfolders": "Attach sub-folder paths",
     "text_separator": "Between caption elements",
     "clock_offset_pct": "Clock offset from the corner (%)",
     "clock_extra_file": "Second clock line, read from",
@@ -352,6 +356,8 @@ LABELS = {
     "gpio_buttons": "GPIO buttons",
     "journald": "Log to the journal",
     "subfolder": "Show only this subfolder",
+    "folder_aliases": "Folder aliases",
+    "use_only_folder_aliases": "Use only Folder Aliases",
     "sync.enabled": "Run Syncthing on the frame",
     "sync.folder_path": "Folder kept in step",
     "sync.folder_label": "Name on your other machines",
@@ -563,7 +569,8 @@ LIVE_SECTIONS = {"viewer", "slideshow", "geo", "power", "motion", "health", "net
                  "sync", "mail", "upload", "updates", "mcp"}
 LIVE_KEYS = {
     "display.brightness", "display.background",
-    "library.subfolder", "logging.level",
+    "library.subfolder", "library.folder_aliases", "library.use_only_folder_aliases",
+    "logging.level",
     # Read when the picture is published rather than when the bridge starts,
     # so changing any of them takes effect on the next picture.
     "mqtt.publish_image", "mqtt.image_width", "mqtt.image_quality",
@@ -672,6 +679,7 @@ DYNAMIC: dict[str, str] = {
     "geo.detail": "geo-detail",
     "geo.key_order": "address-keys",
     "library.subfolder": "folders",
+    "library.folder_aliases": "folder-names",
     "display.rotate": "rotate",
     "sync.folder_type": "sync-directions",
     "mail.security": "mail-security",
@@ -835,6 +843,10 @@ def _options() -> dict[str, list[dict[str, str]]]:
         "address-keys": [{"name": key, "label": f"{key} — {group.lower()}"}
                          for group, keys in NOMINATIM_KEYS for key in keys],
         "folders": [],
+        # Also the web server's: the same folders written from the picture
+        # folder down, and the aliases with the folder each stands for.
+        "folder-names": [],
+        "aliases": [],
         # Filled in by the web server, which asks the system what is built;
         # empty here so a schema built without it still draws a menu.
         "locales": [],
@@ -947,7 +959,9 @@ def _state_framing(c) -> str:
 
 def _state_captions(c) -> str:
     v = c.viewer
-    written = [CAPTION_SHORT.get(name, name) for name in (v.show_text or [])]
+    names = {**CAPTION_SHORT, **({"folder_alias": "Folder alias / sub-folders"}
+                                 if v.folder_alias_subfolders else {})}
+    written = [names.get(name, name) for name in (v.show_text or [])]
     if not written:
         return "Nothing written over the picture"
     # `text_seconds: 0` is a frame that writes nothing until it is asked to,
@@ -1122,11 +1136,18 @@ def _state_buttons(c) -> str:
     return _cap(f"{_list(on, 4)} · {tail}")
 
 
+#: Settings drawn inside another one's control, under one of its entries,
+#: instead of as a row of their own: the page puts the tick box for
+#: "Attach sub-folder paths" under "Folder alias" in the caption list.
+NESTED_IN: dict[str, list[str]] = {
+    "viewer.folder_alias_subfolders": ["viewer.show_text", "folder_alias"],
+}
+
 #: The caption elements, said in as few words as a summary line can spare.
 CAPTION_SHORT = {
     "title": "Title", "caption": "Caption", "name": "File name",
     "date": "Date taken", "location": "Place", "folder": "Folder",
-    "camera": "Camera", "exposure": "Exposure",
+    "folder_alias": "Folder alias", "camera": "Camera", "exposure": "Exposure",
 }
 
 #: Enough of the languages Nominatim answers in to keep a summary readable.
@@ -1280,6 +1301,8 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 kind = "select"
             elif widget == "address-keys":
                 kind = "tiers"
+            elif widget == "folder-names":
+                kind = "aliases"
             elif widget == "folders":
                 kind = "datalist"
             if dotted in SECRETS:
@@ -1307,6 +1330,9 @@ def schema(config, extra_options: dict[str, Any] | None = None,
                 "choices": None if widget else CHOICES.get(dotted),
                 "options": DYNAMIC.get(dotted),
                 "ordered": dotted == "viewer.show_text",
+                # Drawn inside another setting's control rather than as a row
+                # of its own: [that setting, the entry it belongs to].
+                "nested_in": NESTED_IN.get(dotted),
                 "live": live,
                 "advanced": dotted in ADVANCED,
                 "only_with": ONLY_WITH.get(dotted),

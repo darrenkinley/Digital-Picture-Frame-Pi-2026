@@ -246,6 +246,9 @@ class ConfigApplier:
             frame.playlist.start_again()            # the same folder, picked again
             if frame.slideshow.blank:
                 frame.slideshow.reschedule()
+        elif key.endswith(".folder_aliases"):
+            if frame.current and frame.renderer is not None:
+                frame._build_info_overlay(frame.current)    # it may name one
         elif key.endswith("prune_max_fraction") and frame.scanner is not None:
             frame.scanner.prune_max_fraction = cfg.prune_max_fraction
 

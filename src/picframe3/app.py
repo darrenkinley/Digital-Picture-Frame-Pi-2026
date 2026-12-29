@@ -1045,6 +1045,10 @@ class PicFrame:
                 self.config.viewer.show_text,
                 date_format=self.config.viewer.date_format,
                 location=record.location,
+                folder_alias=self.alias_for(
+                    record.path,
+                    with_subfolders=self.config.viewer.folder_alias_subfolders)
+                if "folder_alias" in self.config.viewer.show_text else None,
                 paused=self.paused and index == 0,
             )
             for index, record in enumerate(group[:2])
@@ -1419,6 +1423,67 @@ class PicFrame:
                     out.append(name)
         return sorted(out)
 
+    def folder_aliases(self) -> list[dict[str, str]]:
+        """``library.folder_aliases`` as a menu offers it, sorted by name.
+
+        ``folder`` is written the way :meth:`folder_choices` writes it, however
+        it was typed, so that picking an alias and picking the folder itself
+        select the same thing.  ``path`` is the same folder in full, which is
+        how the settings page's own folder list writes it.
+        """
+        roots = [os.path.abspath(os.path.expanduser(p)) for p in self.picture_roots()]
+        out = []
+        for name, folder in (self.config.library.folder_aliases or {}).items():
+            name, folder = str(name).strip(), str(folder or "").strip()
+            full = os.path.expanduser(folder).rstrip("/")
+            if not name or not full:
+                continue
+            path = full
+            if full.startswith("/"):
+                root = next((r for r in roots if full.startswith(r + "/")), None)
+                if root is not None:
+                    full = full[len(root) + 1:]
+            elif roots:
+                path = next((p for p in (os.path.join(r, full) for r in roots)
+                             if os.path.isdir(p)), os.path.join(roots[0], full))
+            out.append({"name": name, "folder": full, "path": path})
+        return sorted(out, key=lambda a: a["name"].casefold())
+
+    def alias_for(self, path: str, *, with_subfolders: bool = False) -> str | None:
+        """The name of the folder alias whose folder holds ``path``.
+
+        The innermost one when aliases are nested ("Maui" inside "2019"), so
+        the caption says the most particular name there is.  None when no
+        alias covers the picture: the caption then writes nothing for it.
+        ``with_subfolders`` adds the folders between the alias's folder and
+        the picture, each after " / " (``viewer.folder_alias_subfolders``).
+        """
+        here = os.path.abspath(os.path.expanduser(path))
+        best: tuple[str, str] | None = None
+        for alias in self._alias_menu:
+            folder = os.path.abspath(alias["path"])
+            if here.startswith(folder + "/") and (best is None or len(folder) > len(best[0])):
+                best = (folder, alias["name"])
+        if best is None:
+            return None
+        folder, name = best
+        if not with_subfolders:
+            return name
+        between = os.path.relpath(os.path.dirname(here), folder)
+        parts = [] if between == "." else between.split(os.sep)
+        return " / ".join([name, *parts])
+
+    @property
+    def _alias_menu(self) -> list[dict[str, str]]:
+        """:meth:`folder_aliases`, worked out again only when they change:
+        the state document is rebuilt several times a second."""
+        key = (list((self.config.library.folder_aliases or {}).items()),
+               list(self.picture_roots()))
+        if getattr(self, "_alias_menu_key", None) != key:
+            self._alias_menu_cache = self.folder_aliases()
+            self._alias_menu_key = key
+        return self._alias_menu_cache
+
     def _filters_payload(self) -> dict[str, Any]:
         if self.playlist is None:
             return {}
@@ -1431,6 +1496,12 @@ class PicFrame:
             else ANY_OTHER
         )
         payload["matching"] = self.playlist.size
+        # So a page shows the folder alias menu, and the alias chosen, the
+        # moment it connects, without waiting for the whole folder list.
+        payload["aliases_only"] = bool(self.config.library.use_only_folder_aliases)
+        here = subfolder.strip().rstrip("/")
+        payload["alias"] = next((a["name"] for a in self._alias_menu
+                                 if here and here in (a["folder"], a["path"])), "")
         return payload
 
     @property

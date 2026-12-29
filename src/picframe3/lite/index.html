@@ -39,8 +39,26 @@
     </div>
     <button id="remove" class="danger" disabled>Remove</button>
 
-    <label for="folder">Folder</label>
-    <select id="folder"><option value="">All folders</option></select>
+    <!-- Only there when aliases are defined, on the full page. -->
+    <div id="alias-box" hidden>
+      <label for="alias-find">Folder alias</label>
+      <div class="combo">
+        <select id="alias" hidden></select>
+        <input id="alias-find" type="text" role="combobox" autocomplete="off" autocapitalize="off"
+               spellcheck="false" aria-expanded="false" aria-autocomplete="list" aria-controls="alias-list">
+        <div id="alias-list" class="combo-list" role="listbox" hidden></div>
+      </div>
+    </div>
+
+    <!-- A menu you can search: the list stays in the select, and the box in
+         front of it is what is seen and typed into. -->
+    <label for="folder-find">Folder</label>
+    <div class="combo">
+      <select id="folder" hidden><option value="">All folders</option></select>
+      <input id="folder-find" type="text" role="combobox" autocomplete="off" autocapitalize="off"
+             spellcheck="false" aria-expanded="false" aria-autocomplete="list" aria-controls="folder-list">
+      <div id="folder-list" class="combo-list" role="listbox" hidden></div>
+    </div>
 
     <label for="brightness">Brightness <output id="brightness-out"></output></label>
     <input id="brightness" type="range" min="5" max="100" value="100">

@@ -151,6 +151,19 @@ def test_the_panel_offers_every_filter_the_frame_understands():
         assert f'data-filter="{field}"' in HTML, field
 
 
+def test_the_two_folder_menus_can_be_searched():
+    """A box in front of each; the select behind it still holds the choice, so
+    the filter and the grid read it as before."""
+    for name in ("f-folder", "folder"):
+        assert re.search(rf'<select id="{name}"[^>]* hidden>', HTML), name
+        assert re.search(rf'<input id="{name}-find"[^>]*role="combobox"', HTML), name
+        assert f'<ul id="{name}-list" class="combo-list" role="listbox"' in HTML, name
+        assert f'searchMenu("{name}")' in APP_JS
+    # The box itself is no filter field: half a word must not reach the frame.
+    box = re.search(r'<input id="f-folder-find"[^>]*>', HTML).group(0)
+    assert "data-filter" not in box
+
+
 def test_the_panel_counts_before_it_changes_the_wall():
     """Typing previews; leaving the box applies.  Applying on every keystroke
     would send the picture on the wall somewhere new letter by letter."""
