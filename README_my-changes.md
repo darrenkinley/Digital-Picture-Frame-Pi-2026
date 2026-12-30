@@ -22,7 +22,7 @@ So, 99% Wolfgang's work and 1% mine to add these missing features.
 
 | Version | Prompt file | What it adds |
 |---|---|---|
-| +darren1 | [PROMPT-document-my-changes.txt](PROMPT-document-my-changes.txt) | This README and the prompt files |
+| +darren1 | [PROMPT-document-my-changes.txt](PROMPT-document-my-changes.txt) | This README, the prompt files and the script [tools/picframe3-shown.py](tools/picframe3-shown.py) |
 | +darren2 | [PROMPT-per-directory-configs.txt](PROMPT-per-directory-configs.txt) | A `config.yaml` in a picture folder changes the settings for the pictures in it |
 | +darren3 | [PROMPT-Order_1ofN.txt](PROMPT-Order_1ofN.txt) | "1 of N" order: one picture at random from every N, repeat, go back to normal or stop when done |
 | +darren4 | [PROMPT-HTML-lite.txt](PROMPT-HTML-lite.txt) | A simple page for phones at `/lite/` |
@@ -246,6 +246,7 @@ PROMPT-README.txt explains what the prompt files do, how to apply them to a chec
 Wolfgang's code, the order to apply them in, and the commands for each step of a rebuild.
 
   * PROMPT-README.txt
+  * PROMPT-rebuild-all.txt (has Claude do the whole rebuild on its own)
   * PROMPT-document-my-changes.txt
   * PROMPT-per-directory-configs.txt
   * PROMPT-per-directory-configs-saving.txt
@@ -261,6 +262,31 @@ is an exercise for anyone curious enough with time to spare.
 Start from a clean copy of Wolfgang's release, then have Claude Code add my features back, one prompt file at a time. [PROMPT-README.txt](PROMPT-README.txt) explains what the prompt files do, the order to apply them in, and the commands for each step of a rebuild.
 
 `main` should stay an untouched copy of Wolfgang's `main`. Never commit to it.
+
+There are two ways to do it: let Claude do the whole rebuild, or go step by step and test each feature as it is added.
+
+## Automatic: Claude does the whole rebuild
+
+An automated rebuild works. On 2026-12-29 Claude rebuilt my fork on Wolfgang's 3.46.0 without any input from me: all six features came over, and the automated tests showed no new failures. I have not yet tested that build on the frame.
+
+Start from the newest build branch (here `darren-3.46.0`) with nothing uncommitted:
+
+```bash
+cd ~/bin/Digital-Picture-Frame-Pi-2026
+git checkout darren-3.46.0
+git status
+claude
+```
+
+Then tell Claude:
+
+```
+Apply PROMPT-rebuild-all.txt
+```
+
+Claude finds Wolfgang's newest release, makes a new `darren-<version>` branch, carries each feature over from the last build, tests and commits it, and pushes the branch to my fork. It doesn't touch the frame. At the end it reports any problems, the decisions it made and what to test. Then install the new branch on the frame (step 6 below) and do that testing.
+
+## Step by step: one feature at a time
 
 1. Get Wolfgang's new release, and bring `main` up to date:
 
@@ -282,10 +308,10 @@ Start from a clean copy of Wolfgang's release, then have Claude Code add my feat
 
    If he hasn't tagged the release, use `upstream/main` instead of `v3.42.0`.
 
-3. Copy the prompt files in from the previous build branch. After the first rebuild that is `my-changes`; later it is the last `darren-<version>` branch:
+3. Copy the prompt files and the script in from the previous build branch. Replace `darren-3.46.0` with your last `darren-<version>` branch (`my-changes` doesn't have the script):
 
    ```bash
-   git checkout my-changes -- PROMPT-README.txt 'PROMPT-*.txt'
+   git checkout darren-3.46.0 -- PROMPT-README.txt 'PROMPT-*.txt' tools/picframe3-shown.py
    ```
 
 4. Start Claude Code and give it one prompt file per run, in the order of the table above. For example:
@@ -386,3 +412,17 @@ The version is set in two places, and both need the same `+darren` suffix:
 
 - `version` in `pyproject.toml`
 - `__version__` in `src/picframe3/__init__.py` (this is what `picframe3 --version` prints)
+
+# How to check when the frame was showing pictures
+
+Run this on the frame, from inside the clone. It lists how many pictures were last shown in each hour, and only reads the frame's library.
+
+```bash
+# The last day
+python3 tools/picframe3-shown.py
+
+# The last 3 days, including the hours with no pictures
+python3 tools/picframe3-shown.py -d 3 -e
+```
+
+The frame only remembers the last time each picture was shown. A picture that has been shown again since counts only in the later hour, so older hours can look emptier than they were.

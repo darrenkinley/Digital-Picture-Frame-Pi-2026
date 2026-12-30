@@ -1,0 +1,153 @@
+PROMPT: rebuild the whole fork on Wolfgang's newest release, unattended
+=======================================================================
+
+You are working in Darren's clone of his fork of picframe3, Wolfgang Männel's
+digital picture frame. Do the whole rebuild on your own, from getting
+Wolfgang's release to pushing the finished branch. Darren won't be there to
+answer questions. PROMPT-README.txt describes the same rebuild done step by
+step, with Darren testing each feature.
+
+This way of working built 3.46.0+darren7 on 2026-12-29. It carries over the
+finished code of the last build, which is already adapted to a recent release.
+It does not write the features again from the prompts. The prompts say what
+each feature has to do.
+
+
+WHAT DARREN HAS AGREED TO BY STARTING THIS PROMPT
+-------------------------------------------------
+For this rebuild, and on the new build branch only:
+  - Commit each feature when its automated tests pass, without waiting for
+    Darren's testing. This replaces "Don't commit" in the other prompts.
+  - Do all the features in one session.
+  - Carry the code over from the last build with git, although the other
+    prompts say not to cherry-pick. Review every feature afterwards.
+  - Make your best guess on minor conflicts, and report it.
+  - Push main (fast-forward only) and the new build branch to origin.
+
+Not agreed to:
+  - Changing, rebasing or deleting my-changes or an older darren-* branch.
+  - Any force-push, or any push to upstream.
+  - Installing on the frame, or changing anything on it.
+  - Deleting or overwriting files you didn't make, or installing system
+    packages. Put test tools in a temporary folder outside the clone.
+
+
+BEFORE YOU START
+----------------
+1. git status must be clean. If it isn't, stop and tell Darren.
+2. git fetch origin, then git fetch upstream --tags.
+3. The LAST BUILD is the newest darren-<version> branch, by version number.
+   Its copy on origin and the local one should match. If they don't, stop and
+   tell Darren.
+4. The NEW RELEASE is Wolfgang's newest v* tag. If upstream/main is ahead of
+   it, use the tag and mention that in the report. If the last build is
+   already on that release, stop: there is nothing to do.
+5. If darren-<new version> already exists, here or on origin, stop and tell
+   Darren.
+
+
+WHAT TO DO
+----------
+1. Bring main up to date, as an untouched copy of Wolfgang's:
+
+     git checkout main
+     git merge --ff-only upstream/main
+     git push origin main
+
+   If --ff-only refuses, stop and tell Darren.
+
+2. Make the new branch from the release:
+
+     git checkout -b darren-<new version> v<new version>
+
+3. Run Wolfgang's own tests on it before adding anything, and write down what
+   fails. Those failures are not the fork's. On Darren's Fedora computer five
+   tests in tests/test_media.py about shrinking oversized pictures failed this
+   way in 3.46.0.
+
+4. Read what Wolfgang changed since the release the last build is on: his
+   CHANGELOG.md, and the diff of the files the fork touches. Look for new
+   settings, a rewritten Settings page, and anything he has now built himself.
+
+5. List the last build's own commits, oldest first:
+
+     git log --reverse --oneline v<old version>..origin/darren-<old version>
+
+   There is one commit for each feature, and there may be later ones with
+   fixes, documentation or scripts. All of them have to come over. Put a
+   later fix with the feature it belongs to, or keep it as a commit of its
+   own at the end.
+
+6. Carry the commits over one at a time, in that order:
+
+     git diff --binary <commit>^ <commit> | git apply --3way
+
+   After each one:
+   a. Settle the conflicts. Usually Darren and Wolfgang added lines in the
+      same place, and both stay. Never drop one of Wolfgang's changes to make
+      a feature fit.
+   b. Read that feature's PROMPT file and check that the result does what it
+      says. A patch that applies cleanly can still be wrong: check that the
+      functions, settings and page elements it uses still exist and still
+      mean the same.
+   c. If Wolfgang has now built the same thing or fixed the same bug, use his
+      version, leave the fork's out, and report it.
+   d. If he added settings for how pictures are shown, let a folder's
+      config.yaml set them too, where that makes sense.
+   e. Set the version to <new version>+darrenN, with the feature's own N, in
+      pyproject.toml and src/picframe3/__init__.py. A rebuild never raises
+      the last N.
+   f. Run the whole test suite, ruff, a syntax check of the JavaScript, and
+      tools/gen_config_docs.py (commit what it changes). Only the failures
+      from step 3 are allowed. Add tests where Wolfgang's changes and a
+      feature meet. If a test fails once, repeat it and compare it with
+      Wolfgang's untouched code before calling it a timing problem.
+   g. Commit, with the same message as in the last build.
+
+7. When all are in:
+   - Compare the result with the last build and explain every difference, so
+     that nothing is lost without a reason.
+   - Build the wheel and check that it holds the lite page's files.
+   - Run the frame without a screen, with a temporary HOME and a few made-up
+     pictures, and look at the Settings pages, the Library, the lite page and
+     saving a folder's settings in a browser. If no browser can be used, say
+     so in the report.
+   - Update PROMPT-README.txt ("Which rebuilds have been done" and "Where the
+     original code is") and the example branch names in the commands that copy
+     the prompt files, as one last commit. Change nothing else in the prompts.
+
+8. Push the new branch:
+
+     git push -u origin darren-<new version>
+
+   If git refuses because of the "workflow" scope, leave it unpushed and give
+   Darren the commands: gh auth refresh -h github.com -s workflow, then the
+   push again.
+
+
+WHEN TO STOP
+------------
+Stop at the last feature that works if a feature no longer fits and needs a
+new design, or if you can't tell which behaviour Darren would want. Don't
+guess at something big, and don't leave a feature half done or go on to a
+later one that needs it. Commit only what passes, push that, and explain in
+the report what is missing and what Darren has to decide.
+
+
+THE REPORT
+----------
+Darren is not a programmer. Use plain words. Say:
+  1. Whether it worked: the branch, the version, what was pushed, and that it
+     has not been tested on the frame.
+  2. The test results, with Wolfgang's own failures kept apart.
+  3. Every problem, and every decision you made for Darren.
+  4. What you could not test.
+  5. How to install it on the frame, and how to go back:
+
+       git fetch origin
+       git checkout darren-<new version>
+       bash packaging/install.sh
+       picframe3 --version
+
+  6. "Testing needed": a short numbered list of what to try on the frame and
+     what Darren should see.

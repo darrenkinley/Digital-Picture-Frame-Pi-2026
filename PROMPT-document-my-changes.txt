@@ -47,11 +47,22 @@ folder, use those: they are Darren's newest copies, so never overwrite them.
 Otherwise take them from the previous build branch (the newest darren-* branch,
 or my-changes if there isn't one yet).
 
+And take PROMPT-rebuild-all.txt, which has Claude Code do a whole rebuild
+without Darren, from the same place and under the same rule.
+
+And take tools/picframe3-shown.py, a small script Darren runs on the frame to
+see in which hours it was showing pictures. If it is already in the working
+folder, use that copy. Otherwise take it from the newest darren-* branch before
+this one (darren-3.46.0 was the first to have it; my-changes does not).
+
 
 WHAT TO DO
 ----------
-1. Put the six PROMPT-*.txt files and PROMPT-README.txt in the repository
-   root, unchanged.
+1. Put the six PROMPT-*.txt files, PROMPT-rebuild-all.txt and
+   PROMPT-README.txt in the repository root, and tools/picframe3-shown.py in tools/, all unchanged. The script
+   reads last_played from the table "files" in the frame's library, at the
+   default of library.database. If Wolfgang has changed any of those, tell
+   Darren and fix the script to match.
 
 2. Write README_my-changes.md in the repository root, starting from the
    current text. It must have these parts, in this order:
@@ -66,7 +77,8 @@ WHAT TO DO
       Prompt file (the prompt that adds it, as a link), and What it adds (a
       one-line plain description):
         +darren1  PROMPT-document-my-changes.txt
-                  this README and the prompt files
+                  this README, the prompt files and the script
+                  tools/picframe3-shown.py
         +darren2  PROMPT-per-directory-configs.txt
                   a config.yaml in a picture folder changes the settings for
                   the pictures in it
@@ -84,12 +96,15 @@ WHAT TO DO
       where N is the last fork feature included. N only goes up when Darren
       adds a feature, never for a new upstream release.
 
-   c. "Rebuilding the fork on a new release of Wolfgang's code": the routine.
+   c. "Rebuilding the fork on a new release of Wolfgang's code": two ways.
+      First "Automatic": keep the current text about PROMPT-rebuild-all.txt,
+      and bring the branch names and which rebuilds have been done up to date.
+      Then "Step by step", this routine:
         git fetch upstream --tags
         git checkout -b darren-<version> v<version>      # e.g. darren-3.40.0
             (or upstream/main if he hasn't tagged it)
-        # copy the PROMPT-*.txt files in from the previous build branch:
-        git checkout <previous build branch> -- PROMPT-README.txt 'PROMPT-*.txt'
+        # copy the PROMPT-*.txt files and the script in from the previous build branch:
+        git checkout <previous build branch> -- PROMPT-README.txt 'PROMPT-*.txt' tools/picframe3-shown.py
       Then give Claude Code each prompt file in turn ("apply
       PROMPT-per-directory-configs.txt"), one per run, in the order in the
       table. After each one, read Claude's report, do the testing it lists,
@@ -123,6 +138,9 @@ WHAT TO DO
       and say a "+darren" suffix in `picframe3 --version` means it's built
       from a fork branch. Keep the note that the version is set in both
       pyproject.toml and src/picframe3/__init__.py.
+
+   g. "How to check when the frame was showing pictures": keep the current
+      text, about tools/picframe3-shown.py.
 
    Use the actual user name and paths from the current text. Don't invent
    any.

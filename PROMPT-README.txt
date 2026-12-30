@@ -11,8 +11,9 @@ features that Wolfgang decided not to take into his own code.
 Each PROMPT-*.txt is a set of instructions for Claude Code that adds one of
 Darren's features to a clean copy of Wolfgang's latest release. They describe
 what the feature does, not which lines to change, so they keep working when
-his code moves on. Each one points Claude to the commit in Darren's fork that
-adds the feature to Wolfgang's 3.41.0, to use as a guide.
+his code moves on. PROMPT-rebuild-all.txt is different: it has Claude Code do
+the whole rebuild alone. Each of the others points Claude to the commit in
+Darren's fork that adds the feature to Wolfgang's 3.41.0, to use as a guide.
 
 THE PROMPTS, IN THE ORDER TO APPLY THEM
 ---------------------------------------
@@ -25,7 +26,9 @@ tested it.
      features, how to rebuild the fork on a new release, how to install it on
      the frame, and how to check which version is running. It also brings
      along the prompt files themselves, so every build carries the
-     instructions for the next one. No program code changes.
+     instructions for the next one, and tools/picframe3-shown.py, a small
+     script that lists when the frame was showing pictures. No program code
+     changes.
 
   2. PROMPT-per-directory-configs.txt  -> +darren2
      A config.yaml placed in a picture folder changes the settings for the
@@ -78,8 +81,49 @@ files themselves. In a rebuild they come in with prompt 1 instead, so there is
 no separate step for them, and a full rebuild ends at +darren7.
 
 
-HOW TO APPLY THEM TO A NEW RELEASE OF WOLFGANG'S CODE
------------------------------------------------------
+TWO WAYS TO REBUILD
+-------------------
+Automatic: Claude Code does everything and reports afterwards. Start here.
+Step by step: you apply one prompt at a time and test each feature before the
+next one. Use this if the automatic way gets stuck, or if you want to follow
+along. It is described in the next section.
+
+For the automatic way, start from your newest build branch, with nothing
+uncommitted (replace darren-3.46.0 with your newest darren-* branch):
+
+     cd ~/bin/Digital-Picture-Frame-Pi-2026
+     git checkout darren-3.46.0
+     git status
+     claude
+
+and tell Claude:
+
+     Apply PROMPT-rebuild-all.txt
+
+Claude finds Wolfgang's newest release, makes the branch darren-<version>,
+carries every feature over, tests and commits each one, and pushes the branch
+to your fork. It leaves my-changes, the older darren-* branches and the frame
+alone. It makes its best guess on small conflicts, and stops if a feature no
+longer fits. Claude may still ask for permission to run commands, and it waits
+until you answer, so choose the permission mode before you walk away.
+
+When it's done, read its report, install the branch on the frame and do the
+testing it lists. If something is wrong, tell Claude and have the fix committed
+on the new branch, so the next rebuild carries it over too.
+
+
+WHICH REBUILDS HAVE BEEN DONE
+-----------------------------
+  3.41.0+darren7  my-changes     step by step, each feature tested by Darren
+  3.46.0+darren7  darren-3.46.0  automatic, 2026-12-29, without any input from
+                                 Darren. All six features came over with a few
+                                 small conflicts, and the automated tests
+                                 showed no new failures. Not yet tested on
+                                 the frame.
+
+
+STEP BY STEP: APPLYING THEM TO A NEW RELEASE
+--------------------------------------------
 From inside ~/bin/Digital-Picture-Frame-Pi-2026:
 
 1. Get Wolfgang's new release and keep main as an untouched copy of his:
@@ -94,10 +138,11 @@ From inside ~/bin/Digital-Picture-Frame-Pi-2026:
 
      git checkout -b darren-3.40.0 v3.40.0
 
-3. Copy the prompt files in from the previous build branch (my-changes, or
-   the last darren-* branch):
+3. Copy the prompt files and the script in from the previous build branch
+   (replace darren-3.46.0 with the last darren-* branch; my-changes doesn't
+   have the script):
 
-     git checkout my-changes -- PROMPT-README.txt 'PROMPT-*.txt'
+     git checkout darren-3.46.0 -- PROMPT-README.txt 'PROMPT-*.txt' tools/picframe3-shown.py
 
 4. Start Claude Code in this folder and give it one prompt at a time, in
    order. For example:
@@ -141,7 +186,8 @@ If Wolfgang has changed something big (as he did with the Settings page in
 tell it to say so and ask rather than guess. When that happens, work out the
 new approach with Claude, then have it update the PROMPT file to match, and
 commit the updated file on the build branch. The next build then starts from
-the improved instructions.
+the improved instructions. An automatic rebuild stops at such a feature and
+leaves the decision to you.
 
 To change a feature, or add a new one, edit or add a PROMPT file the same
 way. A new feature goes at the end of the list, both here and in
@@ -179,11 +225,22 @@ GitHub: Wolfgang's 3.41.0 with all the features, one commit for each.
   +darren5  b1fd30de24d3  directory-aliases
   +darren7  959ba7e32d89  per-directory-configs-saving
 
+The same features on Wolfgang's 3.46.0 are on the branch darren-3.46.0. An
+automatic rebuild starts from the newest darren-* branch, not from my-changes.
+
+  +darren1  9f72baa77fd2  README_my-changes and the prompt files
+  +darren2  ba1594f75b60  per-directory-configs
+  +darren3  445adade44ce  Order_1ofN
+  +darren4  432c617afa74  HTML-lite
+  +darren5  ceef41a9ab77  directory-aliases
+  +darren7  d7182ac6fc38  per-directory-configs-saving
+
 They can be read with:
 
      git fetch origin
      git show <commit>
 
 Leave my-changes as it is: don't delete it, and don't rebase, squash or
-force-push it, or the commits the prompts point to are lost. Rebuilds go on
-new darren-<version> branches.
+force-push it, or the commits the prompts point to are lost. The same goes for
+the newest darren-* branch, which the next automatic rebuild starts from.
+Rebuilds go on new darren-<version> branches.
