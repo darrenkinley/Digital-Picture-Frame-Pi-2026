@@ -49,6 +49,9 @@ REQUIRED = (
     "web_guest/index.html",           # where guests add a photograph
     "web_guest/guest.js",
     "web_guest/guest.css",
+    "lite/index.html",                # the page for phones, which install.sh
+    "lite/app.js",                    # copies into the owner's config folder
+    "lite/style.css",
     "web/manifest.webmanifest",       # names the app and points at the icons
 )
 

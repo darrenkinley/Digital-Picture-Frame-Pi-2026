@@ -397,6 +397,21 @@ else
   "$SHIM" --config "$CONFIG" setup --yes --venv-bin "$VENV/bin"
 fi
 
+# The web page for phones.  It lives beside the config and belongs to the
+# owner, who may edit it: put there once and never again.  Not worth failing
+# an install over: without it a phone simply gets the full page.
+LITE="$HOME/.config/picframe3/lite"
+if [ -e "$LITE" ] || [ -L "$LITE" ]; then
+  ok "$LITE left as it is"
+elif LITE_SRC="$("$VENV/bin/python" -c 'import os, picframe3
+print(os.path.join(os.path.dirname(picframe3.__file__), "lite"))')" \
+    && mkdir -p "$LITE" && cp "$LITE_SRC"/* "$LITE/"; then
+  ok "the page for phones is in $LITE"
+else
+  rm -rf "$LITE"
+  warn "could not put the page for phones in $LITE; phones get the full page"
+fi
+
 # ----------------------------------------------------------------- 5. restart
 step "5/6  The running frame"
 if [ "$WAS_RUNNING" -eq 1 ]; then
