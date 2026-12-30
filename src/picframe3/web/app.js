@@ -165,6 +165,10 @@ function render(next) {
   } else if (!cur.id && !liveUrl) {
     $("#preview").hidden = true;
     $("#preview-empty").hidden = false;
+    $("#preview-empty").textContent = state.stopped
+      ? `1 of N has finished${state.display_on ? "" : " and the screen is off"}. ` +
+        "Select another folder or order, or press Next to show the list again."
+      : "No picture yet";
     currentId = null;
     const stage = $("#preview").closest(".stage");
     stage.style.removeProperty("--ar");
@@ -262,7 +266,7 @@ function render(next) {
     ["Round", `${fmt(state.playlist_round)} · ${fmt(state.playlist_remaining)} left`],
     ["Times shown", lib.shown_max === lib.shown_min
       ? fmt(lib.shown_min) : `${fmt(lib.shown_min)}–${fmt(lib.shown_max)}`],
-    ["Next in", state.paused ? "paused" : `${Math.round(state.next_change_in || 0)}s`],
+    ["Next in", state.stopped ? "finished" : state.paused ? "paused" : `${Math.round(state.next_change_in || 0)}s`],
     ["Frame rate", `${state.fps ?? 0}/s`],
     ["Uptime", duration(state.uptime)],
     ...healthTiles(state.health || {}),
@@ -1417,7 +1421,10 @@ const take = () => {
   SAVED = {};
   ALL.forEach((f) => { SAVED[f.key] = clone(f.folder_file ? f.main_value : f.value); });
 };
-const waiting = (f) => !f.folder_file && !same(f, f.value, SAVED[f.key]);
+/* file_value: the frame puts some settings back to what the file says by
+   itself (the end of a 1 of N list), and then nothing is waiting. */
+const waiting = (f) => !f.folder_file && !same(f, f.value, SAVED[f.key]) &&
+  !("file_value" in f && same(f, f.value, f.file_value));
 
 /* The values belong to the picture on screen: a config.yaml in its folder can
    change them.  The frame counts up when another picture brought other ones,
@@ -1621,7 +1628,7 @@ function renderMain() {
         page.insertAdjacentHTML("beforeend",
           `<h2 class="gh">${icon(SEC_ICON[f.sec], 24)}${escapeHtml(f.secLabel)}</h2>`);
       }
-      page.appendChild(fieldControl(f, { row: true, showSec: true }));
+      addRow(page, f, { showSec: true });
     }
     if (!list.length) page.insertAdjacentHTML("beforeend",
       `<p class="intro">No setting matches that. Try fewer or different words.</p>`);
@@ -1645,7 +1652,7 @@ function renderMain() {
     else slot.remove();
     const box = $("#rows");
     x.fields.filter((f) => showAdv || !f.advanced)
-      .forEach((f) => box.appendChild(fieldControl(f, { row: true })));
+      .forEach((f) => addRow(box, f));
     wireIn(box);
     if (x.name === "updates") page.appendChild($("#history-panel"));
     return;
@@ -1684,11 +1691,11 @@ function renderMain() {
     drawSheetExtra(null);
   }
   const box = $("#rows");
-  job.keys.forEach((k) => { if (byKey[k]) box.appendChild(fieldControl(byKey[k], { row: true })); });
+  job.keys.forEach((k) => { if (byKey[k]) addRow(box, byKey[k]); });
   wireIn(box);
   const ex = $("#rows-extra");
   if (ex) {
-    vis.forEach((f) => ex.appendChild(fieldControl(f, { row: true })));
+    vis.forEach((f) => addRow(ex, f));
     wireIn(ex);
   }
 }
@@ -1698,6 +1705,54 @@ function wireIn(root) {
   root.querySelectorAll("[data-pick-list]").forEach(wirePickList);
   root.querySelectorAll("[data-tiers]").forEach(wireTiers);
   root.querySelectorAll("[data-editor]").forEach(wireEditor);
+  wireDependents(root);
+  wireAlternatives(root);
+}
+
+/* One card; a switch that is the alternative to another goes next to it. */
+function addRow(box, f, opts = {}) {
+  const el = fieldControl(f, { ...opts, row: true });
+  const other = f.instead_of && box.querySelector(`[data-row="${f.instead_of}"]`);
+  if (!other) return box.appendChild(el);
+  const pair = document.createElement("div");
+  pair.className = "row-pair";
+  other.replaceWith(pair);
+  pair.append(other, el);
+}
+
+/* A setting that only means something with another one's value is greyed out
+   until that value is chosen. */
+function wireDependents(root) {
+  for (const f of ALL) {
+    const el = f.only_with && root.querySelector(`[data-key="${f.key}"]`);
+    if (!el) continue;
+    const [key, wanted] = f.only_with;
+    const other = root.querySelector(`[data-key="${key}"]`);
+    const update = () => {
+      el.disabled = String(other ? other.value : byKey[key]?.value) !== wanted;
+      el.closest(".row").classList.toggle("field-off", el.disabled);
+    };
+    if (other) other.addEventListener("change", update);
+    update();
+  }
+}
+
+/* Two switches of which at most one is on: ticking one clears the other.  A
+   file can have both on; then only the one that wins is drawn ticked, and the
+   other is cleared with the first change to either. */
+function wireAlternatives(root) {
+  for (const f of ALL) {
+    if (!f.instead_of) continue;
+    const find = (key) => root.querySelector(`[data-key="${key}"]`);
+    const winner = find(f.key), loser = find(f.instead_of);
+    if (loser && f.value) loser.checked = false;
+    const clear = (el, other, key) => el && el.addEventListener("change", () => {
+      if (other) other.checked = false;
+      if (byKey[key]?.value) send("set_config", { key, value: false });
+    });
+    clear(winner, loser, f.instead_of);
+    clear(loser, winner, f.key);
+  }
 }
 
 /* The updates page is the version line and the release history that used to be
@@ -1900,6 +1955,7 @@ function preview() {
   let t = Number(g("slideshow.interval")); if (!(t > 0)) t = 1;
   const fd = Math.min(Number(g("slideshow.transition_time")) || 0, t);
   const nxt = g("slideshow.order") === "shuffle" ? "a picture not yet shown this round"
+    : g("slideshow.order") === "1_of_N" ? `one of the next ${g("slideshow.1_of_N")}, by folder and file name`
     : "any picture, repeats possible";
   $("#tl").innerHTML = `<i style="width:${(t - fd) / t * 100}%;background:var(--text)"></i>` +
     `<i style="width:${fd / t * 100}%;background:var(--accent)"></i>`;
@@ -3244,7 +3300,9 @@ $("#save").onclick = async () => {
     await api("/api/config?persist=true", { method: "PATCH", body: "{}" });
     const wait = 600 - (Date.now() - started);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    take(); refreshChrome();
+    take();
+    ALL.forEach((f) => { if ("file_value" in f) f.file_value = clone(SAVED[f.key]); });
+    refreshChrome();
     flashStatus("Saved to the config file.");
     btn.classList.remove("is-busy");
     btn.classList.add("is-done");

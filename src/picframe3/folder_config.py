@@ -11,8 +11,8 @@ library have one value for the frame, so those are left alone.  That makes it
 safe to start from a copy of the main file, and keeps a file that arrived with
 a synced folder from reconfiguring the Pi.
 
-The order of the playlist is the exception.  It cannot change from picture to
-picture, so it follows the folder the filter selects (``library.subfolder``).
+The order of the playlist, and the ``1_of_N`` settings that go with it, are the
+exception.  They cannot change from picture to picture, so they follow the folder the filter selects (``library.subfolder``).
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ import copy
 import logging
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
 
 from . import uischema
-from .config import Config, _hints
+from .config import Config, _hints, setting_name
 from .library.playlist import ORDER_MODES
 
 _log = logging.getLogger(__name__)
@@ -40,14 +40,17 @@ WHOLE_FRAME = frozenset({
     "slideshow.shuffle", "slideshow.paused", "viewer.no_files_img",
 })
 _DISPLAY = {"display.brightness", "display.background"}
-#: What follows the selected folder rather than the picture on screen.
+#: The order, and what belongs to it: these follow the selected folder rather
+#: than the picture on screen.
 ORDER_KEY = "slideshow.order"
-ORDER_KEYS = (ORDER_KEY,)
+ORDER_KEYS = (ORDER_KEY, "slideshow.1_of_N", "slideshow.1_of_N_repeat",
+              "slideshow.1_of_N_then_stop")
 FOLDER_SECTIONS = ("display", "slideshow", "viewer")
 #: What follows the picture on screen.
 FOLDER_KEYS = frozenset(
     key for section in FOLDER_SECTIONS
-    for key in (f"{section}.{f.name}" for f in fields(getattr(Config(), section)))
+    for key in (f"{section}.{setting_name(f.name)}"
+                for f in fields(getattr(Config(), section)))
     if (key in _DISPLAY if section == "display"
         else key not in WHOLE_FRAME and key not in ORDER_KEYS)
 )
@@ -94,6 +97,12 @@ class FolderConfig:
 
     def edit(self, path: str, key: str, value: Any) -> None:
         self._edits.setdefault(path, {})[key] = copy.deepcopy(value)
+
+    def drop_edits(self, keys: Iterable[str]) -> None:
+        keys = tuple(keys)
+        for edits in self._edits.values():
+            for key in keys:
+                edits.pop(key, None)
 
     def view(self, base: Config, directory: str | None, selected: str | None = None,
              roots: Sequence[str] | None = None) -> FolderView:

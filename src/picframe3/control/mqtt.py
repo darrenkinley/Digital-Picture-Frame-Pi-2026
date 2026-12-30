@@ -23,7 +23,7 @@ from typing import Any
 from ..config import MqttConfig
 from ..events import Action, Command
 from ..install import install_hint
-from ..library.playlist import ANY_OTHER, ANYTHING, DATE_WINDOWS
+from ..library.playlist import ANY_OTHER, ANYTHING, DATE_WINDOWS, ORDER_MODES
 
 _log = logging.getLogger(__name__)
 
@@ -770,8 +770,7 @@ class MqttBridge:
                 "unique_id": f"picframe3_{uid}_order",
                 "command_topic": self.entity_topic("order"),
                 "value_template": "{{ value_json.order }}",
-                "options": ["shuffle", "random", "date_desc", "date_asc",
-                            "name", "folder", "recent", "least_played"],
+                "options": list(ORDER_MODES),
                 "icon": "mdi:sort",
             }),
             ("sensor", "current", {

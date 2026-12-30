@@ -21,7 +21,7 @@ from dataclasses import fields, is_dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
-from picframe3.config import Config  # noqa: E402
+from picframe3.config import Config, setting_name  # noqa: E402
 from picframe3.folder_config import WHOLE_FRAME  # noqa: E402
 from picframe3.uischema import (  # noqa: E402
     ADVANCED,
@@ -132,11 +132,12 @@ def example_lines() -> list[str]:
             out.append(f"# {line}")
         out.append(f"{section.name}:")
         for f in fields(obj):
-            dotted = f"{section.name}.{f.name}"
+            name = setting_name(f.name)
+            dotted = f"{section.name}.{name}"
             # Secrets are shown empty. A generated file full of real-looking
             # passwords is a file people paste somewhere they should not.
             value = "" if dotted in SECRETS else getattr(obj, f.name)
-            body = dump_value(f.name, value)
+            body = dump_value(name, value)
             comment = comment_for(dotted)
             if not comment:
                 out.extend(body)
@@ -170,10 +171,10 @@ def write_example() -> pathlib.Path:
                 continue
             assert value == expected, f"{section}.{key}: {value!r} != {expected!r}"
     missing = {
-        f"{s}.{f.name}"
+        f"{s}.{setting_name(f.name)}"
         for s in reference
         for f in fields(getattr(Config(), s))
-        if f.name not in loaded.get(s, {})
+        if setting_name(f.name) not in loaded.get(s, {})
     }
     assert not missing, f"the example is missing: {sorted(missing)}"
 
@@ -212,9 +213,10 @@ Those, and the other sections, are ignored in a folder's file, with a warning in
 the log if the value differs from the main one. Two portraits shown side by side
 use the settings of the first one's folder.
 
-`slideshow.order` follows the folder selected with the folder filter
-(`library.subfolder`), not the picture on screen, because it decides how the
-whole playlist is put together. Select `2024/Italy` and the pictures play in the
+`slideshow.order`, and the `1_of_N` settings with it, follows the folder selected
+with the folder filter (`library.subfolder`), not the picture on screen, because
+it decides how the whole playlist is put together. A folder can so ask for one
+picture of every five, then stop. Select `2024/Italy` and the pictures play in the
 order its `config.yaml` (or the nearest one above it) names; clear the filter and
 the main order is back. With no folder selected, the `config.yaml` in the picture
 folder itself applies if there is only one picture folder. The filter has to be
@@ -272,7 +274,8 @@ def main() -> None:
         out.append("|---|---|---|---|")
         hints = typing.get_type_hints(type(obj))
         for f in fields(obj):
-            dotted = f"{section.name}.{f.name}"
+            name = setting_name(f.name)
+            dotted = f"{section.name}.{name}"
             value = getattr(obj, f.name)
             default = "`" + repr(value).replace("|", "\\|") + "`" if value != "" else "*(empty)*"
             if dotted in SECRETS:
@@ -283,7 +286,7 @@ def main() -> None:
             if dotted in ADVANCED:
                 note = (note + " " if note else "") + "*(advanced)*"
             out.append(
-                f"| `{f.name}` | {type_name(hints.get(f.name, f.type))} | {default} | "
+                f"| `{name}` | {type_name(hints.get(f.name, f.type))} | {default} | "
                 f"{note.replace('|', chr(92) + '|')} |"
             )
         out.append("")

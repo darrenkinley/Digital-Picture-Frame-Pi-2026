@@ -1100,6 +1100,7 @@ def _status(state: dict[str, Any]) -> dict[str, Any]:
         "interval_seconds": state.get("interval"),
         "next_change_in_seconds": round(float(state.get("next_change_in") or 0), 1),
         "order": state.get("order"),
+        "finished": state.get("stopped"),
         "transition": state.get("transition"),
         "filters": _filters(state.get("filters") or {}),
         "pictures_selected": state.get("playlist_size"),
