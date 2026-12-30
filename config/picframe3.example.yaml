@@ -218,7 +218,16 @@ viewer:
   # Simplified, ko_KR Korean, anything else Japanese.
   font: null
   # What is written over the picture, in the order it is written.
+  # folder_alias writes the name of the folder alias (Library settings)
+  # whose folder holds the picture, the innermost one if several do, and
+  # nothing for a picture outside every alias; folder writes the picture's
+  # own folder name.
   show_text: [title, caption, date, location]
+  # Only used with the folder_alias caption element, and drawn under it in
+  # the list. On, the alias is followed by the sub-folders between its
+  # folder and the picture, each after  / : 2019 Maui / Darrens phone. A
+  # picture directly in the alias's folder still gets the alias alone.
+  folder_alias_subfolders: false
   text_size: 34           # Caption type size, in pixels at 1080p.
   # How long the caption stays up after each change. 0 writes nothing by
   # itself — the caption then appears only when you ask for it.
@@ -321,6 +330,14 @@ library:
   # one of your folders, or type part of a name to catch every folder that
   # contains it. Empty shows everything.
   subfolder: ''
+  # Keep the folder menus on the Library page short: they offer only the
+  # folder aliases below, not every folder. Picking “(no alias, select a
+  # folder)” in the Folder alias menu switches this off again.
+  use_only_folder_aliases: false
+  # Short names for folders with long ones, offered in a menu above “Show
+  # only this subfolder”. Each is a name and a folder, written from the
+  # picture folder down (2024/20241102 - Maui) or in full.
+  folder_aliases: {}
   # How much of the index one scan may drop, as a fraction. A picture folder
   # on a stick or a share is briefly absent now and then, and every file
   # under it then looks deleted — this is what stops that from throwing away

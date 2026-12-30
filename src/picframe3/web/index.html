@@ -142,10 +142,18 @@
       </div>
       <div class="form">
         <div class="field">
-          <label for="f-folder">Folder</label>
-          <select id="f-folder" data-filter="folder">
-            <option value="">All folders</option>
-          </select>
+          <!-- The list itself, and what is chosen, stay in the select; the
+               box in front of it is what is seen and typed into. -->
+          <label id="f-folder-label" for="f-folder-find">Folder</label>
+          <div class="combo">
+            <select id="f-folder" data-filter="folder" hidden>
+              <option value="">All folders</option>
+            </select>
+            <input id="f-folder-find" type="text" role="combobox" autocomplete="off"
+                   spellcheck="false" aria-expanded="false" aria-autocomplete="list"
+                   aria-controls="f-folder-list">
+            <ul id="f-folder-list" class="combo-list" role="listbox" hidden></ul>
+          </div>
         </div>
         <div class="field">
           <label for="f-tags">Tags</label>
@@ -187,7 +195,13 @@
 
     <div class="toolbar">
       <input id="search" type="search" placeholder="Search titles, captions, tags, places…" autocomplete="off">
-      <select id="folder"><option value="">All folders</option></select>
+      <div class="combo">
+        <select id="folder" hidden><option value="">All folders</option></select>
+        <input id="folder-find" type="text" role="combobox" autocomplete="off"
+               spellcheck="false" aria-expanded="false" aria-autocomplete="list"
+               aria-controls="folder-list" aria-label="Folder shown below">
+        <ul id="folder-list" class="combo-list" role="listbox" hidden></ul>
+      </div>
       <label class="inline"><input id="only-selected" type="checkbox">
         Only the ones the frame is showing</label>
       <button id="rescan" class="btn">Rescan</button>

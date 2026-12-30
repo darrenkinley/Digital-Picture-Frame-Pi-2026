@@ -100,7 +100,8 @@ def test_every_offered_caption_element_actually_produces_something():
     """Nothing may be offered in Settings that the frame then ignores."""
     meta = _rich_meta()
     for name, label in overlays.CAPTION_FIELDS:
-        lines = overlays.format_info_lines(meta, [name], location="Carteret, France")
+        lines = overlays.format_info_lines(meta, [name], location="Carteret, France",
+                                           folder_alias="Normandy")
         assert lines, f"{name} ({label}) produced no text"
 
 

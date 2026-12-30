@@ -78,7 +78,7 @@ h1 { margin: 2px 0 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywher
 /* The controls */
 .controls { display: grid; gap: 8px; margin-top: 14px; align-content: start; }
 .buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-button, select {
+button, select, .combo > input {
   width: 100%;
   min-width: 0;
   min-height: 52px;
@@ -90,7 +90,38 @@ button, select {
   font: inherit;
   touch-action: manipulation;       /* quick taps on Next must not zoom */
 }
-select:disabled, button:disabled { opacity: .5; }
+select:disabled, .combo > input:disabled, button:disabled { opacity: .5; }
+/* The folder menus: a box to type in, dressed as a drop-down */
+.combo { position: relative; }
+.combo > input {
+  padding-right: 40px;
+  text-overflow: ellipsis;
+  scroll-margin-top: 44px;          /* its name stays in view above it */
+  cursor: pointer;
+  appearance: none;
+  background: var(--panel) no-repeat right 14px center / 12px 8px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%237a8199' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5l4.5 4.5 4.5-4.5'/%3E%3C/svg%3E");
+}
+.combo > input:disabled { cursor: default; color: var(--text); -webkit-text-fill-color: currentColor; }
+.combo-list {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .25);
+}
+.combo-list > * { margin: 0; padding: 11px 10px; overflow-wrap: anywhere; }
+.combo-list > p { color: var(--muted); }
+.combo-list > div { cursor: pointer; }
+.combo-list > div + div { border-top: 1px solid var(--line); }
+.combo-list > .active { background: var(--bg); }
+.combo-list > [aria-selected="true"] { color: var(--link); font-weight: 600; }
 button { font-weight: 600; cursor: pointer; }
 button:active { opacity: .6; }
 button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }

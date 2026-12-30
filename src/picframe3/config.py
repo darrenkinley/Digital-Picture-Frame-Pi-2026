@@ -169,6 +169,9 @@ class ViewerConfig:
     show_text: list[str] = field(
         default_factory=lambda: ["title", "caption", "date", "location"]
     )
+    #: The ``folder_alias`` caption element goes on with the sub-folders
+    #: between the alias's folder and the picture: "2019 Maui / Darrens phone".
+    folder_alias_subfolders: bool = False
     text_size: int = 34
     text_seconds: float = 16.0
     #: How long the caption stays up when it is *asked* for -- the Home
@@ -241,6 +244,12 @@ class LibraryConfig:
     scan_on_start: bool = True
     deleted_folder: str = "~/.local/share/picframe3/deleted"
     subfolder: str = ""                   # live filter, changeable at runtime
+    #: The Library page's two folder menus offer the aliases and nothing else.
+    use_only_folder_aliases: bool = False
+    #: Short names for folders with long ones: {"Maui": "2024/20241102 - Maui"}.
+    #: Only a way to fill in ``subfolder``; which alias is "selected" is never
+    #: stored, so the two cannot disagree.
+    folder_aliases: dict = field(default_factory=dict)
     #: The largest share of the index a single scan may delete.  A picture
     #: folder on a USB stick or a network share is simply *absent* for a
     #: moment now and then, and every file under it then looks deleted; without

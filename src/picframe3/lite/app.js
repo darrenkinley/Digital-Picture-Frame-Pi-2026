@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let shown = "";             // which picture the preview holds
 let folders = [];
+let aliases = [];           // short names for folders, defined on the full page
+let listsLoaded = false;    // the folder and alias lists have arrived
 let adjusting = false;      // a finger is on the brightness slider
 let stream = null;
 let retry = null;
@@ -122,6 +124,16 @@ $("shutdown").onclick = async () => {
   showError(text);
 };
 
+// "(no alias, select a folder)" goes back to all folders, to pick one below.
+$("alias").onchange = async () => {
+  const alias = $("alias").value === "" ? null : aliases[Number($("alias").value)];
+  if (!alias) {
+    $("folder").disabled = false;
+    menus.folder.show();
+  }
+  if (!await post("/api/filters", { subfolder: alias ? alias.folder : "" })) drawFolders();
+};
+
 $("folder").onchange = async () => {
   if (!await post("/api/filters", { subfolder: $("folder").value })) drawFolders();
 };
@@ -137,17 +149,167 @@ $("brightness").onchange = async () => {
 // Let go where it started: the browser then reports no change.
 $("brightness").onpointerup = () => setTimeout(() => (adjusting = false), 400);
 
+/* ------------------------------------------------ menus you can search */
+/* The select behind each holds the list and the choice. Its box shows the
+   choice, opens the list when tapped, and keeps the names that have every
+   typed word in them. Nothing changes until a line is picked. */
+const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+function searchMenu(id) {
+  const select = $(id), input = $(`${id}-find`), list = $(`${id}-list`);
+  let open = false, active = -1, drawn = "";
+  const chosen = () => select.options[select.selectedIndex];
+  const lines = () => [...list.querySelectorAll("[role=option]")];
+  const signature = () =>
+    JSON.stringify([select.selectedIndex, [...select.options].map((o) => o.text)]);
+
+  const mark = (index) => {
+    active = index;
+    lines().forEach((line, i) => line.classList.toggle("active", i === index));
+    const line = lines()[index];
+    input.setAttribute("aria-activedescendant", line ? line.id : "");
+    if (!line) { list.scrollTop = 0; return; }
+    // Only the list scrolls, never the page with it.
+    const top = line.offsetTop, bottom = top + line.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  };
+  const fill = () => {
+    const words = plain(input.value).split(/\s+/).filter(Boolean);
+    const found = [];
+    [...select.options].forEach((o, i) => {
+      // By name: the number of pictures in brackets is not part of it.
+      const name = plain(o.dataset.name || o.text);
+      if (!words.every((word) => name.includes(word))) return;
+      const line = make("div", "", o.text);
+      line.id = `${id}-o${i}`;
+      line.dataset.index = i;
+      line.setAttribute("role", "option");
+      line.setAttribute("aria-selected", String(o === chosen()));
+      found.push(line);
+    });
+    list.replaceChildren(...(found.length ? found
+      : [make("p", "", `Nothing matches “${input.value.trim()}”`)]));
+    drawn = signature();
+    mark(words.length ? (found.length ? 0 : -1)
+      : found.findIndex((line) => Number(line.dataset.index) === select.selectedIndex));
+  };
+  /* As tall as fits above the phone's keyboard. */
+  const fit = () => {
+    if (!open) return;
+    const seen = window.visualViewport;
+    const room = () => (seen ? seen.offsetTop + seen.height : innerHeight) -
+      input.getBoundingClientRect().bottom - 14;
+    if (room() < 260) input.scrollIntoView({ block: "start" });
+    list.style.maxHeight = `${Math.max(110, Math.min(420, room()))}px`;
+  };
+  /* After the list, the choice or "disabled" may have changed. */
+  const sync = () => {
+    input.disabled = select.disabled;
+    if (open && select.disabled) hide();
+    else if (!open) input.value = chosen()?.text || "";
+    else if (signature() !== drawn) fill();
+  };
+  const show = () => {
+    if (open || select.disabled) return;
+    open = true;
+    input.disabled = false;
+    input.value = "";
+    input.placeholder = "Type to search…";
+    input.setAttribute("aria-expanded", "true");
+    list.hidden = false;
+    input.focus({ preventScroll: true });
+    fit();
+    fill();
+  };
+  const hide = () => {
+    open = false;
+    input.placeholder = "";
+    input.setAttribute("aria-expanded", "false");
+    list.hidden = true;
+    sync();
+  };
+  const pick = (line) => {
+    if (!line) return;
+    const before = select.selectedIndex;
+    select.selectedIndex = Number(line.dataset.index);
+    hide();
+    input.blur();                     // the keyboard goes away with the list
+    if (select.selectedIndex !== before) select.dispatchEvent(new Event("change"));
+  };
+
+  input.onclick = show;
+  input.oninput = () => {
+    const typed = input.value;
+    if (!open) { show(); input.value = typed; }
+    fill();
+  };
+  input.onblur = hide;
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) { show(); return; }
+      mark(Math.max(0, Math.min(lines().length - 1, active + (e.key === "ArrowDown" ? 1 : -1))));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open) pick(lines()[active]); else show();
+    } else if (e.key === "Escape") {
+      hide();
+    }
+  };
+  // Pressing the list must not take the focus from the box, which closes it.
+  list.onmousedown = (e) => e.preventDefault();
+  list.onclick = (e) => pick(e.target.closest("[role=option]"));
+  if (window.visualViewport) visualViewport.addEventListener("resize", fit);
+  return { show, sync };
+}
+const menus = { alias: searchMenu("alias"), folder: searchMenu("folder") };
+
+/* A line of a menu: the name, with its number of pictures. */
+function counted(name, count, value) {
+  const option = new Option(`${name} (${count})`, value);
+  option.dataset.name = name;
+  return option;
+}
+
 /* -------------------------------------------------------------- drawing */
 function drawFolders() {
+  fillFolders();
+  menus.alias.sync();
+  menus.folder.sync();
+}
+
+function fillFolders() {
   const select = $("folder");
   const current = (state && state.filters && state.filters.subfolder) || "";
   const options = [new Option("All folders", "")];
-  folders.forEach((f) => options.push(new Option(`${f.name} (${f.count})`, f.name)));
+  folders.forEach((f) => options.push(counted(f.name, f.count, f.name)));
   if (current && !folders.some((f) => f.name === current)) {
     options.push(new Option(current, current));
   }
   select.replaceChildren(...options);
   select.value = current;
+
+  // Until the lists arrive, the alias the frame is showing is named from the
+  // frame's own state, so the page is right from the first moment.
+  const chosen = (state && state.filters && state.filters.alias) || "";
+  if (!listsLoaded) {
+    $("alias-box").hidden = !chosen;
+    $("alias").replaceChildren(new Option(chosen, "", true, true));
+    $("alias").disabled = select.disabled = !!chosen;
+    return;
+  }
+
+  // The alias menu shows whichever alias stands for the folder now selected.
+  const now = current.trim().replace(/\/+$/, "");
+  const match = aliases.findIndex((a) => now && (a.folder === now || a.path === now));
+  $("alias").replaceChildren(new Option("(no alias, select a folder)", ""),
+    ...aliases.map((a, i) => counted(a.name, a.count, i)));
+  $("alias").value = match < 0 ? "" : String(match);
+  $("alias").disabled = false;
+  $("alias-box").hidden = !aliases.length;
+  // With an alias chosen, "(no alias, select a folder)" comes first.
+  select.disabled = match >= 0;
 }
 
 function draw(next) {
@@ -211,6 +373,9 @@ function draw(next) {
   }
   const moved = before !== (state.filters && state.filters.subfolder);
   if (moved) drawFolders();
+  // An alias this page has not heard of: they were changed on the full page.
+  const alias = (state.filters && state.filters.alias) || "";
+  if (listsLoaded && alias && !aliases.some((a) => a.name === alias)) loadFolders();
   // A folder can bring settings of its own; the cards then say so.
   if (moved || settingsSerial !== ((state.folder_settings || {}).serial ?? null) || !schema) {
     loadSettings();
@@ -423,6 +588,8 @@ async function loadFolders() {
     if (!reply.ok) return;
     const answer = await reply.json();
     folders = answer.folders;
+    aliases = answer.aliases || [];
+    listsLoaded = true;
     drawFolders();
   } catch (err) { /* the status line already says the frame is out of reach */ }
 }

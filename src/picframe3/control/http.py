@@ -35,7 +35,7 @@ from .. import upload as upload_module
 from ..config import HttpConfig
 from ..events import Action, Command
 from ..install import install_hint
-from ..library.db import folder_matches, like_escape
+from ..library.db import ascii_lower, folder_matches, like_escape
 from . import guest
 
 _log = logging.getLogger(__name__)
@@ -664,8 +664,13 @@ class HttpServer:
             viewer = self.app.config.viewer
             languages = await _in_thread(locales.options, viewer.locale,
                                          viewer.date_format)
+            names = await _in_thread(self.app.folder_choices)
+            aliases = await _in_thread(self._alias_options)
             built = schema(self.app.config,
-                           extra_options={"folders": options, "locales": languages},
+                           extra_options={"folders": options, "locales": languages,
+                                          "folder-names": [{"name": n, "label": n}
+                                                           for n in names],
+                                          "aliases": aliases},
                            folder_files=self.app.setting_sources(),
                            main=self.app.base_config,
                            file_values=self.app.file_values())
@@ -1516,6 +1521,8 @@ class HttpServer:
             "total": self.app.library.stats().get("files", 0),
             "folders": [{"name": name, "count": count}
                         for name, count in self._folder_counts()],
+            "aliases": self._alias_options(),
+            "aliases_only": bool(self.app.config.library.use_only_folder_aliases),
             "tags": self._tag_options(),
             "locations": [{"name": p, "count": n}
                           for p, n in self.app.library.locations()[:200]],
@@ -1641,14 +1648,36 @@ class HttpServer:
         number is what the frame then shows: a folder's count includes the
         folders below it (3.22.0), and not a folder elsewhere whose name merely
         contains it (3.29.1).
+
+        The same test as ``folder_matches``: a name matches a folder when it is
+        a run of whole folder names in it.  Each folder's runs are looked up
+        instead of trying every name on every folder, which with 800 folders
+        took the Pi 11 seconds.
         """
+        wanted: dict[str, list[str]] = {}
+        for name in set(self.app.folder_choices()):
+            key = ascii_lower(str(name or "").strip().strip("/"))
+            if key:
+                wanted.setdefault(key, []).append(name)
         counts: dict[str, int] = {}
-        wanted = set(self.app.folder_choices())
         for path, count in self.app.library.folders():
-            for name in wanted:
-                if folder_matches(name, path):
+            parts = ascii_lower(path).split("/")
+            found = {key for i in range(len(parts)) for j in range(i + 1, len(parts) + 1)
+                     if (key := "/".join(parts[i:j])) in wanted}
+            for key in found:
+                for name in wanted[key]:
                     counts[name] = counts.get(name, 0) + count
         return sorted(counts.items())
+
+    def _alias_options(self) -> list[dict[str, Any]]:
+        """The folder aliases, each with the number of pictures it would show,
+        by the filter's own test.  Nought is how a folder since renamed or
+        deleted gives itself away.  Called in a thread."""
+        aliases = self.app.folder_aliases()
+        folders = self.app.library.folders() if aliases else []
+        return [{**alias, "count": sum(n for path, n in folders
+                                       if folder_matches(alias["folder"], path))}
+                for alias in aliases]
 
     def _library_folders(self) -> list[tuple[str, int]]:
         """The library grid's folder dropdown: every folder with pictures, and
