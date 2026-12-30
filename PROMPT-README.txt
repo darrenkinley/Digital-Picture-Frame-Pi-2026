@@ -118,8 +118,9 @@ WHICH REBUILDS HAVE BEEN DONE
   3.46.0+darren7  darren-3.46.0  automatic, 2026-12-29, without any input from
                                  Darren. All six features came over with a few
                                  small conflicts, and the automated tests
-                                 showed no new failures. Not yet tested on
-                                 the frame.
+                                 showed no new failures. Darren then did some
+                                 testing on the frame, and it appears to work
+                                 correctly.
 
 
 STEP BY STEP: APPLYING THEM TO A NEW RELEASE

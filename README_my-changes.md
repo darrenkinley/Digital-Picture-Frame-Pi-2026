@@ -67,10 +67,11 @@ The easiest way to install/run my fork is as follows;
      ```
   1. run the installer (requires sudo/root privs)
 
-     A fresh clone starts on `my-changes`, my branch with all the features. In an older clone, switch to it first:
+     A fresh clone starts on `darren-3.46.0`, my newest branch with all the features. In an older clone, switch to it first:
 
      ```
-     git checkout my-changes
+     git fetch origin
+     git checkout darren-3.46.0
      ```
 
      Then run the installer.
@@ -267,7 +268,7 @@ There are two ways to do it: let Claude do the whole rebuild, or go step by step
 
 ## Automatic: Claude does the whole rebuild
 
-An automated rebuild works. On 2026-12-29 Claude rebuilt my fork on Wolfgang's 3.46.0 without any input from me: all six features came over, and the automated tests showed no new failures. I have not yet tested that build on the frame.
+An automated rebuild works. On 2026-12-29 Claude rebuilt my fork on Wolfgang's 3.46.0 without any input from me: all six features came over, and the automated tests showed no new failures. I have since tested it on the frame, and it appears to work correctly.
 
 Start from the newest build branch (here `darren-3.46.0`) with nothing uncommitted:
 

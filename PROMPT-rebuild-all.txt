@@ -114,7 +114,12 @@ WHAT TO DO
      so in the report.
    - Update PROMPT-README.txt ("Which rebuilds have been done" and "Where the
      original code is") and the example branch names in the commands that copy
-     the prompt files, as one last commit. Change nothing else in the prompts.
+     the prompt files. In README_my-changes.md, put the new branch in the
+     install section ("A fresh clone starts on ...") and bring the "Automatic"
+     section up to date. Make this one last commit, and change nothing else in
+     the prompts. A fresh clone starts on the fork's default branch, so remind
+     Darren in the report to make the new branch the default on GitHub once it
+     has been tested on the frame.
 
 8. Push the new branch:
 
