@@ -720,6 +720,11 @@ def _set_han_region(name: str) -> None:
         _log.debug("could not set the CJK region for %r", name, exc_info=True)
 
 
+#: What LC_TIME was before the frame first changed it: where a picture folder
+#: with its own ``viewer.locale`` goes back to when the main one is empty.
+_original_time_locale: str | None = None
+
+
 def set_time_locale(name: str) -> bool:
     """Make ``%B``, ``%b`` and ``%A`` come out in the owner's language.
 
@@ -734,11 +739,16 @@ def set_time_locale(name: str) -> bool:
     generated cannot be set, and saying so beats leaving the dates in English
     with no explanation -- ``doctor`` reports it too.
     """
+    global _original_time_locale
+    import locale as locale_module
+
     _set_han_region(name)
+    if _original_time_locale is not None:
+        locale_module.setlocale(locale_module.LC_TIME, _original_time_locale)
     if not name:
         return True
-
-    import locale as locale_module
+    if _original_time_locale is None:
+        _original_time_locale = locale_module.setlocale(locale_module.LC_TIME)
 
     tried: list[str] = []
     for candidate in (name, name.replace("-", "_"),

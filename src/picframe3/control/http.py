@@ -619,7 +619,9 @@ class HttpServer:
             languages = await _in_thread(locales.options, viewer.locale,
                                          viewer.date_format)
             built = schema(self.app.config,
-                           extra_options={"folders": options, "locales": languages})
+                           extra_options={"folders": options, "locales": languages},
+                           folder_files=self.app.setting_sources(),
+                           main=self.app.base_config)
             for job in built["jobs"]:
                 if job["name"] == "backup":
                     job["alert"] = self.app.backups.alert()
