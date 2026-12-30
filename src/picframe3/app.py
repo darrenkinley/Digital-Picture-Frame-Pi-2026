@@ -17,11 +17,14 @@ from .config import Config, set_time_locale
 from .control.power import BacklightControl, PowerSchedule
 from .events import Action, Bus, Command, State
 from .folder_config import (
+    CONFIG_NAME,
     FOLDER_KEYS,
     ORDER_KEY,
     ORDER_KEYS,
+    UNSET,
     FolderConfig,
     FolderView,
+    checked,
     selected_folder,
 )
 from .gfx import Renderer, create_backend, transitions
@@ -263,14 +266,18 @@ class PicFrame:
         cfg = self._config_for(folder).slideshow
         return self.pairs_fit(cfg.portrait_pairs), bool(cfg.portrait_pairs_same_folder)
 
-    def _selected_folder(self, subfolder: str | None = None) -> str | None:
-        playing = self.base_config.library.picture_folders
+    def _selection(self, subfolder: str | None = None) -> tuple[list[str], str]:
+        """The picture folders playing, and the folder filter."""
+        playing = list(self.base_config.library.picture_folders or [])
         filters = getattr(self.playlist, "filters", None)
         if filters is not None:
             subfolder = filters.subfolder
             if self.playlist.only_under:        # a USB stick has taken over
                 playing = [self.playlist.only_under]
-        return selected_folder(playing, subfolder or "")
+        return playing, subfolder or ""
+
+    def _selected_folder(self, subfolder: str | None = None) -> str | None:
+        return selected_folder(*self._selection(subfolder))
 
     def _view_for(self, group: list[Record], subfolder: str | None = None) -> FolderView:
         """The settings for a group, with the order of the selected folder."""
@@ -366,20 +373,144 @@ class PicFrame:
             self._overlay_mtime = None
         self._clock_minute = None
 
-    def _keep_setting(self, key: str, value: Any) -> None:
-        """Remember a setting just changed in ``config``, where it belongs.
+    def _set_main(self, key: str, value: Any) -> Any:
+        """Change a setting in the main configuration, where it waits to be saved.
 
-        A value the picture's folder decides is changed for that folder, until
-        its file is edited or the frame restarts.  Anything else is the main
-        configuration's, and waits there to be saved.
+        What every surface but the settings page's local column does.  When a
+        folder's file decides the setting for the picture on screen, the
+        folder's value stays in force there; that one changes through
+        :meth:`set_folder_setting`.
         """
-        source = self._view.sources.get(key)
-        if source is not None:
-            self.folders.edit(source, key, value)
-            return
-        if self.config is not self.base_config:
-            self.base_config.set(key, value)
+        applied = self.base_config.set(key, value)
+        if self.config is not self.base_config and key not in self._view.sources:
+            self.config.set(key, value)
         self._config_dirty = True
+        return applied
+
+    # ------------------------------------------------------------------
+    # Local values: the selected folder's own config.yaml
+    # ------------------------------------------------------------------
+    def local_target(self) -> dict[str, Any]:
+        """The file the settings page's local values go into, or the
+        ``reason`` there is none.
+
+        The folder the filter selects, by the same rule as for the order.  With
+        ``use_only_folder_aliases`` on it has to be an alias's folder, and goes
+        by the alias's name.
+        """
+        by_alias = bool(self.base_config.library.use_only_folder_aliases)
+        out: dict[str, Any] = {"available": False, "mode": "alias" if by_alias else "folder",
+                               "name": "", "file": "", "path": "", "reason": ""}
+        roots, text = self._selection()
+        text = text.strip()
+        folder = selected_folder(roots, text)
+        tops = [os.path.abspath(os.path.expanduser(root)) for root in roots]
+        if text.strip("/") and folder in tops and (
+                os.path.abspath(os.path.expanduser(text)) != folder):
+            folder = None       # free text: the pictures come from there, but nobody picked it
+        alias = next((a["name"] for a in self._alias_menu
+                      if folder and os.path.abspath(a["path"]) == folder), "")
+        if by_alias and not alias:
+            out["reason"] = "Pick a folder alias on the Library page first."
+            return out
+        if folder is None:
+            out["reason"] = (f"“{text}” is not one folder: pick one from the menu."
+                             if text.strip("/") else
+                             "Pick a folder on the Library page first.")
+            return out
+        path = os.path.join(folder, CONFIG_NAME)
+        main = self.base_config.source_path
+        if main and (os.path.realpath(os.path.expanduser(main)) == os.path.realpath(path)):
+            out["reason"] = "That folder's config.yaml is the main configuration file."
+            return out
+        file = FolderView(self.base_config, roots=tuple(roots)).label(path)
+        out.update(available=True, path=path, file=file,
+                   name=alias if by_alias else
+                   os.path.dirname(file) or "the top picture folder")
+        return out
+
+    def set_folder_setting(self, key: str, value: Any) -> None:
+        """Change one local value of the selected folder; None takes it away.
+
+        In force at once for the pictures that folder's file decides for, and
+        held until :meth:`save_folder_settings`.
+        """
+        target = self.local_target()
+        self._dirty = True
+        self._settings_serial += 1          # also when refused: the page then says so
+        if not target["available"]:
+            _log.warning("no folder to keep %s for: %s", key, target["reason"])
+            return
+        if key not in uischema.local_keys():
+            _log.warning("%s cannot be set for one folder", key)
+            return
+        if value is None:
+            value = UNSET
+        else:
+            problem = uischema.check_path_setting(key, value, self.base_config)
+            if problem:
+                _log.warning("refusing %s for %s: %s", key, target["file"], problem)
+                return
+            try:
+                value = checked(key, Config().set(key, value))
+            except (KeyError, ValueError, TypeError, OverflowError) as exc:
+                _log.warning("cannot set %s for %s: %s", key, target["file"], exc)
+                return
+        self.folders.edit(target["path"], key, value)
+        _log.info("%s: %s = %s, not saved yet", target["file"], key,
+                  "inherited" if value is UNSET else repr(value))
+        self.use_settings_for(self.current)
+        # The display's are on screen by now, and its applier is for the main one.
+        if not key.startswith("display."):
+            self.applier.apply(key)
+
+    def save_folder_settings(self) -> str:
+        """Write the selected folder's local values into its config.yaml.
+
+        Returns the file as the page names it.  ``ValueError`` when there is no
+        folder, or its file cannot be rewritten safely; ``OSError`` when the
+        folder cannot be written.
+        """
+        target = self.local_target()
+        if not target["available"]:
+            raise ValueError(target["reason"])
+        try:
+            self.folders.save(target["path"], self.base_config, uischema.local_keys())
+        finally:
+            self.use_settings_for(self.current)
+            self._settings_serial += 1
+            self._dirty = True
+            self._publish()             # the save bar counts what still waits
+        return target["file"]
+
+    def _local_summary(self) -> dict[str, Any]:
+        """For the page's save bar: where local values go, and how many wait."""
+        target = self.local_target()
+        path = target.pop("path")
+        target["pending"] = (len(self.folders.pending(path, self.base_config))
+                             if target["available"] else 0)
+        return target
+
+    def local_settings(self) -> dict[str, Any]:
+        """The settings page's local column.
+
+        ``values`` are the selected folder's own file with the changes not
+        saved yet, ``saved`` is the file as it is, and ``deeper`` is what files
+        in folders below it set: those win for their own pictures.
+        """
+        target = self.local_target()
+        path, base = target.pop("path"), self.base_config
+        out: dict[str, Any] = {**target, "values": {}, "saved": {}, "deeper": {}}
+        if not target["available"]:
+            return out
+        keys = uischema.local_keys()
+        out["saved"] = {k: v for k, v in self.folders.own(path, base).items() if k in keys}
+        out["values"] = {k: v for k, v in self.folders.local(path, base).items() if k in keys}
+        known = [p for p, _count in self.library.folders()] if self.library else []
+        below = self.folders.overrides_below(os.path.dirname(path), base, known)
+        out["deeper"] = {k: [{"folder": folder, "value": value} for folder, value in found]
+                         for k, found in below.items() if k in keys}
+        return out
 
     def setting_sources(self) -> dict[str, str]:
         """The settings the picture's folders decide, and the file that does."""
@@ -1355,12 +1486,14 @@ class PicFrame:
                 self._info_until = time.monotonic() + self._peek_seconds(payload)
             self._dirty = True
         elif action is Action.CLOCK_TOGGLE:
-            self.config.viewer.show_clock = not self.config.viewer.show_clock
+            self._set_main("viewer.show_clock", not self.base_config.viewer.show_clock)
             self._clock_minute = None
-            self._keep_setting("viewer.show_clock", self.config.viewer.show_clock)
             self._dirty = True
         elif action is Action.SET_CONFIG:
-            self._apply_setting(payload.get("key", ""), payload.get("value"))
+            if payload.get("scope") == "folder":        # the page's local column
+                self.set_folder_setting(str(payload.get("key") or ""), payload.get("value"))
+            else:
+                self._apply_setting(payload.get("key", ""), payload.get("value"))
         elif action is Action.SET_FILTERS:
             self.set_filters(payload)
             self.playlist.start_again()         # the same folder, picked again
@@ -1581,7 +1714,7 @@ class PicFrame:
             _log.warning("refusing %s: %s", key, problem)
             return
         try:
-            applied = self.config.set(key, value)
+            applied = self._set_main(key, value)
         except (KeyError, ValueError, TypeError) as exc:
             _log.warning("cannot set %s: %s", key, exc)
             return
@@ -1590,7 +1723,6 @@ class PicFrame:
         # on a device whose logs nobody ever rotates.
         shown = uischema.REDACTED if key in uischema.SECRETS else repr(applied)
         _log.info("config %s = %s", key, shown)
-        self._keep_setting(key, applied)
         if uischema.needs_restart(key):
             self._restart_needed.add(key)
         self.applier.apply(key)
@@ -2254,15 +2386,18 @@ class PicFrame:
 
     def set_brightness(self, value: float) -> None:
         value = max(0.0, min(1.0, float(value)))
-        self.config.display.brightness = value
+        # It is a setting like any other, and a frame that says "no unsaved
+        # changes" after the brightness was turned down loses it on restart.
+        self._set_main("display.brightness", value)
+        self._dirty = True
+        if "display.brightness" in self._view.sources:
+            if not self.display_on:
+                return
+            value = self.power.brightness(default=self.config.display.brightness)
         if self.renderer is not None:
             self.renderer.brightness = value
         if self.backlight.available:
             self.backlight.set(value)
-        # It is a setting like any other, and a frame that says "no unsaved
-        # changes" after the brightness was turned down loses it on restart.
-        self._keep_setting("display.brightness", value)
-        self._dirty = True
 
     # ------------------------------------------------------------------
     # Background work
@@ -2542,6 +2677,7 @@ class PicFrame:
                 "folder": self._view.folder,
                 "files": [self._view.label(path) for path in self._view.files],
                 "serial": self._settings_serial,
+                "local": self._local_summary(),
             },
             can_restart=True,
             can_shutdown=self.can_power_off(),

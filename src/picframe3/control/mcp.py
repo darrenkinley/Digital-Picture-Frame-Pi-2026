@@ -464,13 +464,7 @@ class McpEndpoint:
             value = args.get("value")
             self._submit(Action.SET_CONFIG, {"key": key, "value": value})
             await asyncio.sleep(SETTLE_SECONDS)       # let the setting land first
-            now = app.config.as_dict()[section][name]
-            source = app.setting_sources().get(key)
-            if source:
-                return {"key": key, "value": now, "saved": False,
-                        "takes_effect": "at once",
-                        "note": f"changed only for the pictures {source} applies to, "
-                                "until the frame restarts; edit that file to keep it"}
+            now = app.base_config.as_dict()[section][name]
             saved = False
             if args.get("save"):
                 # On the loop, as the REST route does: saving also writes the
@@ -478,10 +472,14 @@ class McpEndpoint:
                 # thread's.
                 app.save_config()
                 saved = True
+            notes = [] if saved else ["not saved: the frame forgets it on restart unless saved"]
+            source = app.setting_sources().get(key)
+            if source:
+                notes.append(f"the picture on screen keeps the value in {source}, "
+                             "which decides this setting for its folder")
             return {"key": key, "value": now, "saved": saved,
                     "takes_effect": "on restart" if needs_restart(key) else "at once",
-                    "note": "" if saved else
-                    "not saved: the frame forgets it on restart unless saved"}
+                    "note": "; ".join(notes)}
 
         async def rescan(args):
             self._submit(Action.RESCAN)

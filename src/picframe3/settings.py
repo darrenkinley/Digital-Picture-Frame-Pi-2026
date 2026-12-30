@@ -118,7 +118,7 @@ class ConfigApplier:
         frame = self.frame
         cfg = frame.config.display
         if key.endswith("brightness"):
-            frame.set_brightness(cfg.brightness)
+            frame.set_brightness(frame.base_config.display.brightness)
         elif key.endswith("background"):
             frame.renderer.background = tuple(cfg.background)
         # display.rotate is not applied live: a quarter turn changes the shape

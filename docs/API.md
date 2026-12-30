@@ -14,7 +14,7 @@ Every control surface produces the same command. The actions are:
 | `brightness` | `{"value": 0.0–1.0}` | dim without turning off |
 | `info_toggle`, `info_show`, `info_hide` | `info_show` takes `{"seconds": 90}` | the caption overlay. `info_show` reveals it for `viewer.peek_seconds`; a frame with `text_seconds: 0` writes nothing until asked |
 | `clock_toggle` | — | the clock overlay |
-| `set_config` | `{"key": "slideshow.interval", "value": 120}` | any setting, live |
+| `set_config` | `{"key": "slideshow.interval", "value": 120}` | any setting, live, in the main configuration. With `"scope": "folder"` it is the selected folder's own value instead (`null` takes it away), for the settings marked `local_ok` in the schema; held until `POST /api/config/folder`. Not over MQTT |
 | `set_filters` | see below | narrow the playlist |
 | `rescan` | — | walk the picture folders now |
 | `reload` | — | re-read the config file |
@@ -42,6 +42,7 @@ authentication as everything else — point any OpenAPI client at it.
 | GET | `/api/config` | the whole configuration, passwords masked |
 | GET | `/api/config/schema` | every setting with type, label, explanation and default |
 | PATCH | `/api/config?persist=true` | `{"slideshow.interval": 90}` |
+| POST | `/api/config/folder` | write the selected folder's local values into its own `config.yaml` |
 | POST | `/api/geo/preview` | what a `detail` / `key_order` would write under the current picture |
 | POST | `/api/restart` | stop cleanly and come back up; `?save=false` to skip saving first |
 | POST | `/api/shutdown` | stop cleanly, then power the Pi off; `?save=false` to skip saving first |
@@ -504,11 +505,21 @@ costs no extra traffic.
 | `GET /api/config` | the whole configuration as JSON, with passwords masked as `••••••••` |
 | `GET /api/config/schema` | every setting with its type, label, explanation, legal values, default, and whether it takes effect without a restart — generated from the dataclasses, and what the Settings tab draws itself from |
 | `PATCH /api/config` | `{"slideshow.interval": 90}`; add `?persist=true` to write the config file |
+| `POST /api/config/folder` | the Settings tab's "Save folder settings": writes the local values of the selected folder (the one the folder filter names, which is the selected folder alias's when `library.use_only_folder_aliases` is on) into that folder's `config.yaml`. Of the settings that have a local value (`local_ok` in the schema), the ones set are written and the others taken out; anything else in the file is kept, though its comments are not, and a file left empty is removed. → `{"ok": true, "file": "2019/Maui/config.yaml"}`; `409` when no folder is selected, the file cannot be read, or it was edited since the changes were made, `500` when the folder cannot be written |
 | `POST /api/geo/preview` | `{"detail": "custom", "key_order": [["village","town"],["country"]]}` → what that would write under the picture currently on screen, plus the address keys that picture's own reply carries. Reads the geocache only; never makes a network request |
 | `GET /api/log` | the frame's last log lines, newest last: `{"log": "…", "source": "journal"}`. `?lines=` takes 1 to 1000 (default 200). `source` is `memory` when the frame may not read the system journal; the lines then start with the last start of the frame. Passwords, mail addresses and coordinates are taken out |
 | `POST /api/restart` | stop cleanly and come back up; saves the configuration first unless `?save=false` |
 | `POST /api/shutdown` | stop cleanly, then ask systemd to power the Pi off; saves the configuration first unless `?save=false`. Answers `503` where there is no systemd to ask, which is also what `state.can_shutdown` says |
 | `POST /api/quit` | stop, and stay stopped: the process exits 143, and `RestartPreventExitStatus=143` in the unit keeps systemd from starting it again. `sudo systemctl start picframe3@<user>` brings it back |
+
+The schema's global values are the main configuration's. Its `local` block is the
+selected folder's own file: `available` (and a `reason` when not), `mode`
+(`folder` or `alias`), `name`, `file`, `values` (what the page shows, with
+changes not saved yet), `saved` (what the file says) and `deeper` (what files in
+folders below it set for the same settings: `{"slideshow.interval":
+[{"folder": "Darrens phone", "value": 10}]}` -- they win for their own pictures).
+`state.folder_settings.local` says the same in short, with `pending`: how many
+local changes are waiting to be saved.
 
 Writing the mask `••••••••` back to a password changes nothing, so reading the
 configuration, editing one key and sending it all back cannot blank a secret.

@@ -207,11 +207,13 @@ def test_settings_follow_the_picture_on_screen(frame, pics):
 
 
 @needs_gl
-def test_changes_go_to_whoever_decides_the_value(frame, pics):
+def test_global_changes_go_to_the_main_file_and_local_ones_to_the_folder(frame, pics):
     _write(pics / "a", "slideshow:\n  interval: 30\n")
     _show(frame, pics / "a/two.jpg")
 
-    frame._apply_setting("slideshow.interval", 20)       # the folder's
+    frame.set_filters({"subfolder": "a"})
+    frame._config_dirty = False
+    frame.set_folder_setting("slideshow.interval", 20)   # the page's local column
     assert frame.config.slideshow.interval == 20
     assert frame.state().unsaved_changes is False
     frame._apply_setting("viewer.text_size", 50)         # the main file's
@@ -258,12 +260,11 @@ def test_the_settings_page_shows_the_folders_values(frame, pics):
                         base_url="http://127.0.0.1:9000")
     page = client.get("/api/config/schema").json()
     by_key = {f["key"]: f for s in page["sections"] for f in s["fields"]}
-    assert by_key["slideshow.interval"]["value"] == 30
+    assert by_key["slideshow.interval"]["value"] == 100, "the main file's"
     assert by_key["slideshow.interval"]["folder_file"] == "a/config.yaml"
-    assert by_key["slideshow.interval"]["main_value"] == 100
     assert by_key["viewer.fit"]["folder_file"] is None
     pacing = next(j for j in page["jobs"] if "slideshow.interval" in j["fields"])
-    assert "30" in pacing["state"]
+    assert "30" not in pacing["state"]
 
 
 @needs_gl
@@ -323,15 +324,19 @@ def test_the_order_follows_the_selected_folder(frame, pics):
 
 
 @needs_gl
-def test_an_order_picked_while_a_folder_decides_stays_with_the_folder(frame, pics):
+def test_an_order_picked_while_a_folder_decides_is_the_main_one(frame, pics):
     _write(pics / "a", "slideshow:\n  order: name\n")
     frame.set_filters({"subfolder": "a"})
     frame._apply_setting("slideshow.order", "date_asc")
-    assert frame.playlist.order == "date_asc"
+    assert frame.playlist.order == "name"
     frame.set_filters({"subfolder": ""})
-    assert frame.playlist.order == "shuffle"
-    assert frame.library.get_state("playlist_order")["order"] == "shuffle"
+    assert frame.playlist.order == "date_asc"
+    assert frame.library.get_state("playlist_order")["order"] == "date_asc"
     frame.set_filters({"subfolder": "a"})
+    assert frame.playlist.order == "name"
+    frame.set_folder_setting("slideshow.order", "date_desc")
+    assert frame.playlist.order == "date_desc"
+    frame.set_filters({"subfolder": ""})
     assert frame.playlist.order == "date_asc"
 
 
@@ -454,20 +459,19 @@ def test_a_restart_in_a_folder_carries_on_where_it_stopped(tmp_path):
 
 
 @needs_gl
-def test_keys_and_buttons_change_the_folder_that_decides(frame, pics):
+def test_keys_and_buttons_change_the_main_settings(frame, pics):
     from picframe3.events import Action, Command
 
     _write(pics / "a", "viewer:\n  show_clock: true\ndisplay:\n  brightness: 0.5\n")
     _show(frame, pics / "a/two.jpg")
     asyncio.run(frame.handle(Command(Action.CLOCK_TOGGLE)))
     asyncio.run(frame.handle(Command(Action.BRIGHTNESS, {"value": 0.25})))
-    assert frame.state().unsaved_changes is False
+    assert frame.state().unsaved_changes is True
+    assert (frame.renderer.brightness, frame.config.viewer.show_clock) == (0.5, True)
     _show(frame, pics / "b/three.jpg")
-    assert (frame.renderer.brightness, frame.config.viewer.show_clock) == (1.0, False)
+    assert (frame.renderer.brightness, frame.config.viewer.show_clock) == (0.25, True)
     _show(frame, pics / "a/two.jpg")
-    assert (frame.renderer.brightness, frame.config.viewer.show_clock) == (0.25, False)
-    asyncio.run(frame.handle(Command(Action.BRIGHTNESS, {"value": 0.4})))
-    assert frame.base_config.display.brightness == 1.0
+    assert (frame.renderer.brightness, frame.config.viewer.show_clock) == (0.5, True)
 
 
 @needs_gl
@@ -522,7 +526,7 @@ def test_a_usb_stick_can_bring_its_own_settings(frame, pics, tmp_path):
 
 
 @needs_gl
-def test_an_assistant_is_told_a_change_was_not_saved(frame, pics, monkeypatch):
+def test_an_assistant_is_told_a_folder_keeps_its_own_value(frame, pics, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
@@ -544,9 +548,10 @@ def test_an_assistant_is_told_a_change_was_not_saved(frame, pics, monkeypatch):
         "params": {"name": "change_setting", "arguments": {
             "key": "slideshow.interval", "value": 12, "save": True}}}).json()
     answer = json.loads(reply["result"]["content"][0]["text"])
-    assert answer["saved"] is False and answer["value"] == 12
+    assert answer["saved"] is True and answer["value"] == 12
     assert "a/config.yaml" in answer["note"]
-    assert Config.from_file(frame.base_config.source_path).slideshow.interval == 100
+    assert Config.from_file(frame.base_config.source_path).slideshow.interval == 12
+    assert frame.config.slideshow.interval == 30
 
 
 # -- settings upstream added in 3.42 to 3.46 -------------------------------------
